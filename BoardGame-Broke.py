@@ -4885,7 +4885,7 @@ class _StoreCatalog:
     def _fetch_with_firecrawl(self, url):
         _firecrawl_limiter.acquire()
         try:
-            # rawHtml, because html wraps the JSON in page markup. Without max_age
+            # rawHtml, because html wraps JSON feeds in page markup. Without max_age
             # Firecrawl may answer with a copy it saved earlier.
             result = app.scrape(
                 url=url,
@@ -4999,6 +4999,73 @@ def sanitize_rollntrade_name(raw_name):
     return normalize_for_match(name)
 
 
+# Hobby Planet's role playing category is mostly dice, miniatures, figures and novels.
+_HOBBYPLANET_NOT_RPG = re.compile(
+    r"\bdice\b|\bdie set|poly(?:thed|hed)ral|miniature|deep ?cuts|nolzur|icons of the realms"
+    r"|wardlings|heroclix|warforged|frameworks|^animal adventures(?!.*sourcebook)|^hasbro"
+    r"|funko|figure|squaroe|glass stones|album|sleeves|organi[sz]er|\bcase\b|\bmug\b|\blight\b"
+    r"|\bpatch\b|\bmaps?\b|\bmats?\b|token|\bscreen\b|jigsaw|drizzt",
+    re.IGNORECASE,
+)
+
+
+def parse_hobbyplanet_feed(content):
+    """Return (product dicts, number of items) from a category page, or None if unreadable."""
+    blocks = re.split(r'<input class="product-id_\d+"', content or "")[1:]
+    products = []
+    readable = False
+    for block in blocks:
+        title = re.search(r'<h4><a href="([^"]+)">(.*?)</a></h4>', block, re.DOTALL)
+        price_html = re.search(r'<p class="price">(.*?)</p>', block, re.DOTALL)
+        if not title or not price_html:
+            continue
+        # A discounted product shows its old price first.
+        prices = re.findall(r'(\d[\d.]*),(\d\d)', re.sub(r'<[^>]+>', '', price_html.group(1)))
+        if not prices:
+            continue
+        readable = True
+        name = ' '.join(_html.unescape(title.group(2)).split())
+        # The store's data has an apostrophe in place of a capital Ά.
+        name = re.sub(r'(?<!\w)’(?=[α-ω])', 'Ά', name)
+        link = _html.unescape(title.group(1)).split('?')[0]
+        if '/paixnidia-rolwn/' in link and _HOBBYPLANET_NOT_RPG.search(name):
+            continue
+        # A product has one address per category and this one, which they share.
+        slug = urllib.parse.quote(urllib.parse.unquote(link.rstrip('/').rsplit('/', 1)[-1]))
+        euros, cents = prices[-1]
+        products.append({
+            "name": name,
+            "price": float(f"{euros.replace('.', '')}.{cents}"),
+            "is_in_stock": "Μη Διαθέσιμο" not in block,
+            "url": f"https://www.hobbyplanet.gr/{slug}",
+        })
+    return (products, len(blocks)) if readable else None
+
+
+def sanitize_hobbyplanet_name(raw_name):
+    """Strip publisher and language labels, for exact matching.
+
+    Examples: 'Επιτραπέζια Κάισσα - Azul' → 'azul',
+    'Clash of Cultures - EN - Zman Games' → 'clash of cultures'.
+    """
+    publisher = r'(?:κάισσα|κάϊσσα|zito!?|δεσύλλας?|as company|as|hasbro|mattel|ravensburger)'
+    tabletop = r'επιτραπέζι[αο]'
+    name = ' '.join((raw_name or "").split())
+    for pattern in (
+        rf'^(?:{publisher}\s*[-:]?\s+)?{tabletop}(?:\s+{publisher})?\s*[-:]?\s+',
+        r'^(?:hasbro|mattel|zito!)\s*[-:]?\s+',
+        rf'\s+-\s+(?:{tabletop}\s+)?{publisher}$',
+        # A label without English or Greek stays: that edition is a different purchase.
+        r'\s+-\s+(?:[a-z]{2,3}/)*(?:en|eng|gr)(?:/[a-z]{2,3})*(?:\s+-\s+.*)?$',
+        r'\s+\((?:[a-z]{2,3}/)*(?:en|eng|gr)(?:/[a-z]{2,3})*\)(?:\s+.*)?$',
+        r'\s*\((?:english(?:\s+(?:version|edition|language))?|refresh'
+        r'|ελληνική (?:έκδοση|γλώσσα)|νέα έκδοση)\)',
+        r'\s+english(?:\s+version)?$',
+    ):
+        name = re.sub(pattern, '', name, flags=re.IGNORECASE).strip()
+    return normalize_for_match(name)
+
+
 STORE_CATALOGS = {
     "Cosmic Realms": _StoreCatalog(
         "Cosmic Realms",
@@ -5018,6 +5085,17 @@ STORE_CATALOGS = {
         ],
         100,
         parse_rollntrade_feed,
+    ),
+    "Hobby Planet": _StoreCatalog(
+        "Hobby Planet",
+        [
+            f"https://www.hobbyplanet.gr/paixnidia/epitrapezia/{category}?limit=500&page={{page}}"
+            for category in (
+                "strathgikhs", "3enoglwssa-epitrapezia", "oikogeneiaka-pareas", "paixnidia-rolwn",
+            )
+        ],
+        500,
+        parse_hobbyplanet_feed,
     ),
 }
 
@@ -5382,7 +5460,8 @@ def search_game_structured(game_query):
         {"name": "Avalon Games", "url": f"https://avalongames.gr/index.php?route=product/search&search={encoded_query}&description=true"},
         {"name": "Fantasy Gate", "url": f"https://www.fantasygate.gr/search/result?search={encoded_query}"},
         {"name": "Cosmic Realms",    "url": "https://www.cosmicrealms.gr/collections/board-games"},
-        {"name": "Roll 'n' Trade",   "url": "https://rollntrade.com/product-category/board-games/"}
+        {"name": "Roll 'n' Trade",   "url": "https://rollntrade.com/product-category/board-games/"},
+        {"name": "Hobby Planet",     "url": "https://www.hobbyplanet.gr/paixnidia/epitrapezia"}
     ]
 
     combined_data = {"search_term": game_query, "exact_matches": [], "all_results": [], "store_stats": {}}
