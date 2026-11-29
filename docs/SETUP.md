@@ -43,6 +43,12 @@ Firecrawl too, so it is read from its Skroutz shop. Ozon.gr's search needs a key
 that lasts a day. The app reads it from Ozon's site, through Firecrawl if Ozon
 refuses the request, which then costs one credit a day.
 
+Cosmic Realms is not searched. The app reads its board game and role-playing
+categories, keeps them for a day, and searches that list, so its prices and stock can
+be a day old. If the store refuses the request the list comes through Firecrawl, at two
+credits a day, or again after a restart. If that fails too, the app waits 30 minutes
+before trying again.
+
 ### What the ❌ messages mean
 
 | Message | Meaning |

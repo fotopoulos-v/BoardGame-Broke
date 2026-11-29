@@ -200,7 +200,8 @@ STORE_LIST = [
     {"name": "VP shop",          "url": "https://shop.vpsaga.com/"},
     {"name": "kiddylab",         "url": "https://www.kiddylab.gr/product-category/paixnidia-gia-paidia/epitrapezia-paixnidia/"},
     {"name": "Avalon Games",     "url": "https://avalongames.gr/epitrapezia-paixnidia/"},
-    {"name": "Fantasy Gate",     "url": "https://www.fantasygate.gr/search/result"}
+    {"name": "Fantasy Gate",     "url": "https://www.fantasygate.gr/search/result"},
+    {"name": "Cosmic Realms",    "url": "https://www.cosmicrealms.gr/collections/board-games"}
     ]
 
 
@@ -1217,7 +1218,8 @@ if run_search and current_query:
                 {"name": "VP shop",          "url": f"https://shop.vpsaga.com/?s={encoded_query}&post_type=product"},
                 {"name": "kiddylab",         "url": f"https://www.kiddylab.gr/search-results?s={encoded_query}"},
                 {"name": "Avalon Games",     "url": f"https://avalongames.gr/index.php?route=product/search&search={encoded_query}&description=true"},
-                {"name": "Fantasy Gate",     "url": f"https://www.fantasygate.gr/search/result?search={encoded_query}"}
+                {"name": "Fantasy Gate",     "url": f"https://www.fantasygate.gr/search/result?search={encoded_query}"},
+                {"name": "Cosmic Realms",    "url": "https://www.cosmicrealms.gr/collections/board-games"}
             ]
             stores = [s for s in all_stores if s["name"] in active_store_names]
 

@@ -4800,6 +4800,124 @@ _DIRECT_HTTP_HEADERS = {
 }
 
 
+# ── Cosmic Realms ────────────────────────────────────────────────────────────
+# A comics shop whose site search mixes everything it sells and whose site soon
+# limits repeated requests. So its game categories are read whole, kept for a day,
+# and searched here.
+_COSMICREALMS_URL = "https://www.cosmicrealms.gr"
+_COSMICREALMS_CATEGORIES = ("board-games", "role-playing-games")
+_COSMICREALMS_MAX_AGE = 24 * 3600
+_COSMICREALMS_RETRY_DELAY = 30 * 60
+_COSMICREALMS_PAGE_SIZE = 250
+
+_cosmicrealms_catalog = {"products": [], "expires": 0, "retry_at": 0, "error": ""}
+_cosmicrealms_lock = threading.Lock()
+
+
+def parse_cosmicrealms_feed(content):
+    """Return (product dicts, number of items) from a category feed, or None if unreadable."""
+    try:
+        items = json.loads(content or "")["products"]
+        products = []
+        for item in items:
+            name = ' '.join(_html.unescape(item["title"]).split())
+            # Its categories also hold LEGO sets and costume pieces.
+            if item.get("vendor") == "LEGO" or re.search(r'\breplica\b', name, re.IGNORECASE):
+                continue
+            variants = item["variants"]
+            in_stock = [v for v in variants if v.get("available")]
+            prices = [float(v["price"]) for v in in_stock or variants]
+            if not prices or min(prices) <= 0:
+                continue
+            products.append({
+                "name": name,
+                "price": min(prices),
+                "is_in_stock": bool(in_stock),
+                "url": f"{_COSMICREALMS_URL}/products/{item['handle']}",
+            })
+        return products, len(items)
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
+def _fetch_cosmicrealms_page(category, page):
+    """Return (products, number of items) of one category page.
+
+    Asks the store first, then Firecrawl if it refuses or answers with a check page.
+    """
+    import requests as _requests
+    url = (
+        f"{_COSMICREALMS_URL}/collections/{category}/products.json"
+        f"?limit={_COSMICREALMS_PAGE_SIZE}&page={page}"
+    )
+    if not _is_forced_firecrawl("Cosmic Realms"):
+        try:
+            response = _get_result_page(_requests.get, url, 1, headers=_DIRECT_HTTP_HEADERS)
+            parsed = parse_cosmicrealms_feed(response.text)
+            if parsed:
+                return parsed
+        except DirectSearchError:
+            pass
+
+    # rawHtml, because html wraps the JSON in page markup.
+    _firecrawl_limiter.acquire()
+    try:
+        result = app.scrape(
+            url=url,
+            formats=["rawHtml"],
+            only_main_content=False,
+            timeout=60000,
+        )
+    except Exception as exc:
+        raise DirectSearchError(
+            f"no response from the store (Firecrawl failed too: {type(exc).__name__})"
+        )
+    parsed = parse_cosmicrealms_feed(getattr(result, "raw_html", ""))
+    if not parsed:
+        raise DirectSearchError("the store's product list could not be read")
+    return parsed
+
+
+def _get_cosmicrealms_catalog():
+    """Return every game the store lists, from cache when possible."""
+    with _cosmicrealms_lock:
+        now = time.time()
+        if now < _cosmicrealms_catalog["expires"]:
+            return _cosmicrealms_catalog["products"]
+        # After a failure, later searches don't each spend a Firecrawl credit.
+        if now < _cosmicrealms_catalog["retry_at"]:
+            raise DirectSearchError(_cosmicrealms_catalog["error"])
+        try:
+            by_url = {}
+            for category in _COSMICREALMS_CATEGORIES:
+                for page in range(1, 5):
+                    products, item_count = _fetch_cosmicrealms_page(category, page)
+                    if page == 1 and not item_count:
+                        raise DirectSearchError("the store's product list is empty")
+                    by_url.update((p["url"], p) for p in products)
+                    if item_count < _COSMICREALMS_PAGE_SIZE:
+                        break
+        except DirectSearchError as exc:
+            _cosmicrealms_catalog["error"] = str(exc)
+            _cosmicrealms_catalog["retry_at"] = time.time() + _COSMICREALMS_RETRY_DELAY
+            raise
+        _cosmicrealms_catalog["products"] = list(by_url.values())
+        _cosmicrealms_catalog["expires"] = time.time() + _COSMICREALMS_MAX_AGE
+        return _cosmicrealms_catalog["products"]
+
+
+def search_cosmicrealms(game_query):
+    """Search Cosmic Realms' cached game categories."""
+    catalog = _get_cosmicrealms_catalog()
+    # The list was read, so finding nothing means the store doesn't sell the game.
+    mark_store_readable("Cosmic Realms")
+    query_words = normalize_for_match(_html.unescape(game_query)).split()
+    return [
+        dict(p) for p in catalog
+        if _query_words_in_text(query_words, normalize_for_match(p["name"]))
+    ]
+
+
 def _search_paged_html(parser, game_query, page_url, referer=None, max_pages=4):
     """Fetch successive search-result pages over plain HTTP and parse each one.
 
@@ -5047,6 +5165,7 @@ DIRECT_SEARCH_FUNCS = {
     "epitrapez.io": search_epitrapezio,
     "Avalon Games": search_avalongames,
     "Fantasy Gate": search_fantasygate,
+    "Cosmic Realms": search_cosmicrealms,
 }
 
 
@@ -5056,6 +5175,13 @@ def _parse_forced_firecrawl(raw):
     return {n for n in names if n}
 
 
+def _is_forced_firecrawl(store_name):
+    """Return True when BGB_FORCE_FIRECRAWL names *store_name*, or every store."""
+    # Read on every call, so a changed secret applies without a restart.
+    forced_stores = _parse_forced_firecrawl(get_secret("BGB_FORCE_FIRECRAWL"))
+    return "*" in forced_stores or store_name.lower() in forced_stores
+
+
 def get_direct_search_func(store_name):
     """Return the direct-HTTP search function for *store_name*.
 
@@ -5063,11 +5189,9 @@ def get_direct_search_func(store_name):
     because it has no direct implementation, or because BGB_FORCE_FIRECRAWL
     pins it back onto Firecrawl.
     """
-    # Read on every call, so a changed secret applies without a restart.
-    forced_stores = _parse_forced_firecrawl(get_secret("BGB_FORCE_FIRECRAWL"))
-    if "*" in forced_stores:
-        return None
-    if store_name.lower() in forced_stores:
+    # Cosmic Realms has no search page to scrape: its own function reads the
+    # setting and goes straight to Firecrawl.
+    if store_name != "Cosmic Realms" and _is_forced_firecrawl(store_name):
         return None
     return DIRECT_SEARCH_FUNCS.get(store_name)
 
@@ -5152,7 +5276,8 @@ def search_game_structured(game_query):
         {"name": "VP shop", "url": f"https://shop.vpsaga.com/?s={encoded_query}&post_type=product"},
         {"name": "kiddylab", "url": f"https://www.kiddylab.gr/search-results?s={encoded_query}"},
         {"name": "Avalon Games", "url": f"https://avalongames.gr/index.php?route=product/search&search={encoded_query}&description=true"},
-        {"name": "Fantasy Gate", "url": f"https://www.fantasygate.gr/search/result?search={encoded_query}"}
+        {"name": "Fantasy Gate", "url": f"https://www.fantasygate.gr/search/result?search={encoded_query}"},
+        {"name": "Cosmic Realms",    "url": "https://www.cosmicrealms.gr/collections/board-games"}
     ]
 
     combined_data = {"search_term": game_query, "exact_matches": [], "all_results": [], "store_stats": {}}
