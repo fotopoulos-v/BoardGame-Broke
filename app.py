@@ -203,7 +203,7 @@ STORE_LIST = [
     {"name": "Fantasy Gate",     "url": "https://www.fantasygate.gr/search/result"},
     {"name": "Cosmic Realms",    "url": "https://www.cosmicrealms.gr/collections/board-games"},
     {"name": "Roll 'n' Trade",   "url": "https://rollntrade.com/product-category/board-games/"},
-    {"name": "Hobby Planet",     "url": "https://www.hobbyplanet.gr/paixnidia/epitrapezia"}
+    {"name": "Hobby Planet",     "url": "https://www.skroutz.gr/c/259/epitrapezia/shop/22418/Hobbyplanet.html"}
     ]
 
 
@@ -1223,7 +1223,7 @@ if run_search and current_query:
                 {"name": "Fantasy Gate",     "url": f"https://www.fantasygate.gr/search/result?search={encoded_query}"},
                 {"name": "Cosmic Realms",    "url": "https://www.cosmicrealms.gr/collections/board-games"},
                 {"name": "Roll 'n' Trade",   "url": "https://rollntrade.com/product-category/board-games/"},
-                {"name": "Hobby Planet",     "url": "https://www.hobbyplanet.gr/paixnidia/epitrapezia"}
+                {"name": "Hobby Planet",     "url": f"https://www.skroutz.gr/c/259/epitrapezia/shop/22418/Hobbyplanet.html?keyphrase={encoded_query}"}
             ]
             stores = [s for s in all_stores if s["name"] in active_store_names]
 
@@ -1264,6 +1264,7 @@ if run_search and current_query:
                 if sname == "The Dragonphoenix Inn": return _m.parse_dragonphoenixinn_html(content, query)
                 if sname == "GenX":                  return _m.parse_skroutz_shop_html(content, query)
                 if sname == "The Bunker":            return _m.parse_skroutz_shop_html(content, query)
+                if sname == "Hobby Planet":          return _m.parse_skroutz_shop_html(content, query)
                 if sname == "Public":                return _m.parse_public_html(content, query)
                 if sname == "kiddylab":              return _m.parse_kiddylab_html(content, query)
                 if sname == "Avalon Games":          return _m.parse_avalongames_html(content, query)
@@ -1305,9 +1306,6 @@ if run_search and current_query:
                     elif sname == "Roll 'n' Trade":
                         comparison_name = _m.sanitize_rollntrade_name(p_name)
                         exact_target    = _m.sanitize_rollntrade_name(target_query)
-                    elif sname == "Hobby Planet":
-                        comparison_name = _m.sanitize_hobbyplanet_name(p_name)
-                        exact_target    = _m.sanitize_hobbyplanet_name(target_query)
                     elif sname in _m.SKROUTZ_STORES:
                         comparison_name = _m.normalize_for_match(
                             _m.sanitize_nolabelx_name(p_name) if sname != "Lex Hobby Store"
