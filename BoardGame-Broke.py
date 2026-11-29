@@ -2032,7 +2032,14 @@ def parse_dragonphoenixinn_html(content, game_query):
             'booster', 'jumpstart', 'commander', 'bundle', 'beginner box', 'draft night',
             'scene box', 'deck', 'magic the gathering', 'marvel champions', 'marvel d.a.g.g.e.r'
         ]
-        return any(marker in combined_l for marker in positive_markers)
+        if any(marker in combined_l for marker in positive_markers):
+            return True
+        # Role playing books and sets, without the dice, notebooks and other accessories.
+        markers = class_markers.split()
+        return (
+            ('product_cat-role-playing-games' in markers or 'product_cat-dungeons-dragons' in markers)
+            and 'product_cat-role-playing-games-accessories' not in markers
+        )
 
     products = []
     seen_urls = set()
@@ -2131,14 +2138,19 @@ def parse_dragonphoenixinn_html(content, game_query):
     # Case 2: Search results page (Woodmart product grid)
     card_starts = [
         m.start() for m in re.finditer(
-            r'<div[^>]*class="[^"]*\bwd-product\b[^"]*\bproduct-grid-item\b[^"]*"',
+            r'<div[^>]*class="[^"]*\bwd-product\b[^"]*\btype-product\b[^"]*"',
             content,
             re.IGNORECASE,
         )
     ]
 
     for i, start in enumerate(card_starts):
-        end = card_starts[i + 1] if i + 1 < len(card_starts) else len(content)
+        if i + 1 < len(card_starts):
+            end = card_starts[i + 1]
+        else:
+            # The last card ends where the paging or page footer begins.
+            footer = re.search(r'products-footer|<footer\b', content[start:])
+            end = start + footer.start() if footer else len(content)
         block = content[start:end]
 
         name_match = re.search(
