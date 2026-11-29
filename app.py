@@ -201,7 +201,8 @@ STORE_LIST = [
     {"name": "kiddylab",         "url": "https://www.kiddylab.gr/product-category/paixnidia-gia-paidia/epitrapezia-paixnidia/"},
     {"name": "Avalon Games",     "url": "https://avalongames.gr/epitrapezia-paixnidia/"},
     {"name": "Fantasy Gate",     "url": "https://www.fantasygate.gr/search/result"},
-    {"name": "Cosmic Realms",    "url": "https://www.cosmicrealms.gr/collections/board-games"}
+    {"name": "Cosmic Realms",    "url": "https://www.cosmicrealms.gr/collections/board-games"},
+    {"name": "Roll 'n' Trade",   "url": "https://rollntrade.com/product-category/board-games/"}
     ]
 
 
@@ -1219,7 +1220,8 @@ if run_search and current_query:
                 {"name": "kiddylab",         "url": f"https://www.kiddylab.gr/search-results?s={encoded_query}"},
                 {"name": "Avalon Games",     "url": f"https://avalongames.gr/index.php?route=product/search&search={encoded_query}&description=true"},
                 {"name": "Fantasy Gate",     "url": f"https://www.fantasygate.gr/search/result?search={encoded_query}"},
-                {"name": "Cosmic Realms",    "url": "https://www.cosmicrealms.gr/collections/board-games"}
+                {"name": "Cosmic Realms",    "url": "https://www.cosmicrealms.gr/collections/board-games"},
+                {"name": "Roll 'n' Trade",   "url": "https://rollntrade.com/product-category/board-games/"}
             ]
             stores = [s for s in all_stores if s["name"] in active_store_names]
 
@@ -1298,6 +1300,9 @@ if run_search and current_query:
                     elif sname == "Public":
                         comparison_name = _m.sanitize_public_name(p_name)
                         exact_target    = _m.sanitize_public_name(target_query)
+                    elif sname == "Roll 'n' Trade":
+                        comparison_name = _m.sanitize_rollntrade_name(p_name)
+                        exact_target    = _m.sanitize_rollntrade_name(target_query)
                     elif sname in _m.SKROUTZ_STORES:
                         comparison_name = _m.normalize_for_match(
                             _m.sanitize_nolabelx_name(p_name) if sname != "Lex Hobby Store"

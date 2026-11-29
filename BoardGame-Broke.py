@@ -4800,22 +4800,112 @@ _DIRECT_HTTP_HEADERS = {
 }
 
 
-# ── Cosmic Realms ────────────────────────────────────────────────────────────
-# A comics shop whose site search mixes everything it sells and whose site soon
-# limits repeated requests. So its game categories are read whole, kept for a day,
-# and searched here.
-_COSMICREALMS_URL = "https://www.cosmicrealms.gr"
-_COSMICREALMS_CATEGORIES = ("board-games", "role-playing-games")
-_COSMICREALMS_MAX_AGE = 24 * 3600
-_COSMICREALMS_RETRY_DELAY = 30 * 60
-_COSMICREALMS_PAGE_SIZE = 250
+# ── Stores read whole ────────────────────────────────────────────────────────
+# These stores refuse or limit repeated requests and their site search can't be
+# used, so their game categories are read whole, kept for a day, and searched here.
+_CATALOG_MAX_AGE = 24 * 3600
+_CATALOG_RETRY_DELAY = 30 * 60
+_CATALOG_MAX_PAGES = 12
 
-_cosmicrealms_catalog = {"products": [], "expires": 0, "retry_at": 0, "error": ""}
-_cosmicrealms_lock = threading.Lock()
+
+class _StoreCatalog:
+    """A store's game list, read from its product feeds and shared by all visitors."""
+
+    def __init__(self, store_name, feed_urls, page_size, parse_page):
+        """*feed_urls* take a page number in place of {page}. *parse_page(content)*
+        returns (product dicts, number of items on the page), or None if unreadable."""
+        self.store_name = store_name
+        self._feed_urls = feed_urls
+        self._page_size = page_size
+        self._parse_page = parse_page
+        self._lock = threading.Lock()
+        # Pages are kept one by one, so a load that fails halfway doesn't pay
+        # for the pages it already has when it tries again.
+        self._pages = {}
+        self._retry_at = 0
+        self._error = ""
+
+    def search(self, game_query):
+        """Return the store's games that match *game_query*."""
+        products = self._products()
+        # The list was read, so finding nothing means the store doesn't sell the game.
+        mark_store_readable(self.store_name)
+        query_words = normalize_for_match(_html.unescape(game_query)).split()
+        return [
+            dict(p) for p in products
+            if _query_words_in_text(query_words, normalize_for_match(p["name"]))
+        ]
+
+    def _products(self):
+        with self._lock:
+            now = time.time()
+            self._pages = {
+                url: page for url, page in self._pages.items()
+                if now - page[0] < _CATALOG_MAX_AGE
+            }
+            # After a failure, later searches don't each spend Firecrawl credits.
+            if now < self._retry_at:
+                raise DirectSearchError(self._error)
+            try:
+                return self._load()
+            except DirectSearchError as exc:
+                self._error = str(exc)
+                self._retry_at = time.time() + _CATALOG_RETRY_DELAY
+                raise
+
+    def _load(self):
+        by_url = {}
+        ask_store = not _is_forced_firecrawl(self.store_name)
+        for feed_url in self._feed_urls:
+            for number in range(1, _CATALOG_MAX_PAGES + 1):
+                url = feed_url.format(page=number)
+                if url not in self._pages:
+                    parsed = self._fetch_from_store(url) if ask_store else None
+                    # A store that refuses one page is not asked for the others.
+                    ask_store = bool(parsed)
+                    parsed = parsed or self._fetch_with_firecrawl(url)
+                    if number == 1 and not parsed[1]:
+                        raise DirectSearchError("the store's product list is empty")
+                    self._pages[url] = (time.time(), *parsed)
+                _, products, item_count = self._pages[url]
+                by_url.update((p["url"], p) for p in products)
+                if item_count < self._page_size:
+                    break
+        return list(by_url.values())
+
+    def _fetch_from_store(self, url):
+        """Return the parsed page, or None if the store refuses or sends a check page."""
+        import requests as _requests
+        try:
+            response = _get_result_page(_requests.get, url, 1, headers=_DIRECT_HTTP_HEADERS)
+        except DirectSearchError:
+            return None
+        return self._parse_page(response.text)
+
+    def _fetch_with_firecrawl(self, url):
+        _firecrawl_limiter.acquire()
+        try:
+            # rawHtml, because html wraps the JSON in page markup. Without max_age
+            # Firecrawl may answer with a copy it saved earlier.
+            result = app.scrape(
+                url=url,
+                formats=["rawHtml"],
+                only_main_content=False,
+                timeout=60000,
+                max_age=0,
+            )
+        except Exception as exc:
+            raise DirectSearchError(
+                f"no response from the store (Firecrawl failed too: {type(exc).__name__})"
+            )
+        parsed = self._parse_page(getattr(result, "raw_html", ""))
+        if not parsed:
+            raise DirectSearchError("the store's product list could not be read")
+        return parsed
 
 
 def parse_cosmicrealms_feed(content):
-    """Return (product dicts, number of items) from a category feed, or None if unreadable."""
+    """Return (product dicts, number of items) from a Shopify feed, or None if unreadable."""
     try:
         items = json.loads(content or "")["products"]
         products = []
@@ -4833,89 +4923,103 @@ def parse_cosmicrealms_feed(content):
                 "name": name,
                 "price": min(prices),
                 "is_in_stock": bool(in_stock),
-                "url": f"{_COSMICREALMS_URL}/products/{item['handle']}",
+                "url": f"https://www.cosmicrealms.gr/products/{item['handle']}",
             })
         return products, len(items)
     except (ValueError, KeyError, TypeError, AttributeError):
         return None
 
 
-def _fetch_cosmicrealms_page(category, page):
-    """Return (products, number of items) of one category page.
+# Board Games, then every Role Playing Games subcategory except RPG Accessories.
+# The whole RPG category is not read: most of it is dice and accessories.
+_ROLLNTRADE_CATEGORY_IDS = (
+    18236,  # Board Games
+    18367,  # Dungeons & Dragons
+    18449,  # Pathfinder
+    19191,  # Call of Cthulhu
+    20761,  # Vampire: The Masquerade
+    22344,  # Warhammer Fantasy Roleplay
+    22345,  # Warhammer 40K
+    27652,  # Starfinder
+    29915,  # Warhammer Age of Sigmar
+    25989,  # More RPGs
+    29914,  # Achtung! Cthulhu
+    31241,  # At a Glance
+)
+# A product in any of these is left out, even if it is also a board game.
+_ROLLNTRADE_EXCLUDED_CATEGORIES = re.compile(
+    r'/product-category/(?:'
+    r'board-games/(?:board-game-accessories|jigsaw-puzzle)'
+    r'|role-playing-games/rpg-games-accessories'
+    r'|(?:trading-card-games|collectibles-figures|merch-lifestyle|card-game-supplies)'
+    r')/'
+)
 
-    Asks the store first, then Firecrawl if it refuses or answers with a check page.
-    """
-    import requests as _requests
-    url = (
-        f"{_COSMICREALMS_URL}/collections/{category}/products.json"
-        f"?limit={_COSMICREALMS_PAGE_SIZE}&page={page}"
-    )
-    if not _is_forced_firecrawl("Cosmic Realms"):
-        try:
-            response = _get_result_page(_requests.get, url, 1, headers=_DIRECT_HTTP_HEADERS)
-            parsed = parse_cosmicrealms_feed(response.text)
-            if parsed:
-                return parsed
-        except DirectSearchError:
-            pass
 
-    # rawHtml, because html wraps the JSON in page markup.
-    _firecrawl_limiter.acquire()
+def parse_rollntrade_feed(content):
+    """Return (product dicts, number of items) from a WooCommerce feed, or None if unreadable."""
     try:
-        result = app.scrape(
-            url=url,
-            formats=["rawHtml"],
-            only_main_content=False,
-            timeout=60000,
-        )
-    except Exception as exc:
-        raise DirectSearchError(
-            f"no response from the store (Firecrawl failed too: {type(exc).__name__})"
-        )
-    parsed = parse_cosmicrealms_feed(getattr(result, "raw_html", ""))
-    if not parsed:
-        raise DirectSearchError("the store's product list could not be read")
-    return parsed
+        items = json.loads(content or "")
+        products = []
+        for item in items:
+            name = ' '.join(_html.unescape(item["name"]).split())
+            # Some stickers and jigsaw puzzles are only listed under game categories.
+            if re.search(r'\bstickers?\b|\bpuzzle\b.*\b(?:pcs|pieces)\b', name, re.IGNORECASE):
+                continue
+            if any(_ROLLNTRADE_EXCLUDED_CATEGORIES.search(c["link"]) for c in item["categories"]):
+                continue
+            prices = item["prices"]
+            price = int(prices["price"]) / 10 ** prices["currency_minor_unit"]
+            if price <= 0:
+                continue
+            products.append({
+                "name": name,
+                "price": price,
+                "is_in_stock": bool(item["is_in_stock"]),
+                "url": item["permalink"],
+            })
+        return products, len(items)
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None
 
 
-def _get_cosmicrealms_catalog():
-    """Return every game the store lists, from cache when possible."""
-    with _cosmicrealms_lock:
-        now = time.time()
-        if now < _cosmicrealms_catalog["expires"]:
-            return _cosmicrealms_catalog["products"]
-        # After a failure, later searches don't each spend a Firecrawl credit.
-        if now < _cosmicrealms_catalog["retry_at"]:
-            raise DirectSearchError(_cosmicrealms_catalog["error"])
-        try:
-            by_url = {}
-            for category in _COSMICREALMS_CATEGORIES:
-                for page in range(1, 5):
-                    products, item_count = _fetch_cosmicrealms_page(category, page)
-                    if page == 1 and not item_count:
-                        raise DirectSearchError("the store's product list is empty")
-                    by_url.update((p["url"], p) for p in products)
-                    if item_count < _COSMICREALMS_PAGE_SIZE:
-                        break
-        except DirectSearchError as exc:
-            _cosmicrealms_catalog["error"] = str(exc)
-            _cosmicrealms_catalog["retry_at"] = time.time() + _COSMICREALMS_RETRY_DELAY
-            raise
-        _cosmicrealms_catalog["products"] = list(by_url.values())
-        _cosmicrealms_catalog["expires"] = time.time() + _COSMICREALMS_MAX_AGE
-        return _cosmicrealms_catalog["products"]
+def sanitize_rollntrade_name(raw_name):
+    """Strip the labels that don't make a different game, for exact matching.
+
+    Example: 'Carcassonne (Greek Edition)' → 'carcassonne'. Special, collector's and
+    foreign-language editions keep theirs.
+    """
+    name = re.sub(
+        r'\((?:(?:greek|english|en|gr)(?:\s*(?:edition|refresh))?|(?:\d{4}\s+)?refresh|base game)\)'
+        r'|\s[–-]\s(?:en|gr|base game)\s*$',
+        ' ',
+        raw_name or "",
+        flags=re.IGNORECASE,
+    )
+    return normalize_for_match(name)
 
 
-def search_cosmicrealms(game_query):
-    """Search Cosmic Realms' cached game categories."""
-    catalog = _get_cosmicrealms_catalog()
-    # The list was read, so finding nothing means the store doesn't sell the game.
-    mark_store_readable("Cosmic Realms")
-    query_words = normalize_for_match(_html.unescape(game_query)).split()
-    return [
-        dict(p) for p in catalog
-        if _query_words_in_text(query_words, normalize_for_match(p["name"]))
-    ]
+STORE_CATALOGS = {
+    "Cosmic Realms": _StoreCatalog(
+        "Cosmic Realms",
+        [
+            f"https://www.cosmicrealms.gr/collections/{category}/products.json?limit=250&page={{page}}"
+            for category in ("board-games", "role-playing-games")
+        ],
+        250,
+        parse_cosmicrealms_feed,
+    ),
+    "Roll 'n' Trade": _StoreCatalog(
+        "Roll 'n' Trade",
+        [
+            "https://rollntrade.com/wp-json/wc/store/v1/products"
+            f"?category={','.join(map(str, _ROLLNTRADE_CATEGORY_IDS))}&per_page=100&page={{page}}"
+            "&_fields=id,name,permalink,prices,categories,is_in_stock"
+        ],
+        100,
+        parse_rollntrade_feed,
+    ),
+}
 
 
 def _search_paged_html(parser, game_query, page_url, referer=None, max_pages=4):
@@ -5165,7 +5269,7 @@ DIRECT_SEARCH_FUNCS = {
     "epitrapez.io": search_epitrapezio,
     "Avalon Games": search_avalongames,
     "Fantasy Gate": search_fantasygate,
-    "Cosmic Realms": search_cosmicrealms,
+    **{name: catalog.search for name, catalog in STORE_CATALOGS.items()},
 }
 
 
@@ -5189,9 +5293,9 @@ def get_direct_search_func(store_name):
     because it has no direct implementation, or because BGB_FORCE_FIRECRAWL
     pins it back onto Firecrawl.
     """
-    # Cosmic Realms has no search page to scrape: its own function reads the
+    # A store read whole has no search page to scrape: its catalog reads the
     # setting and goes straight to Firecrawl.
-    if store_name != "Cosmic Realms" and _is_forced_firecrawl(store_name):
+    if store_name not in STORE_CATALOGS and _is_forced_firecrawl(store_name):
         return None
     return DIRECT_SEARCH_FUNCS.get(store_name)
 
@@ -5277,7 +5381,8 @@ def search_game_structured(game_query):
         {"name": "kiddylab", "url": f"https://www.kiddylab.gr/search-results?s={encoded_query}"},
         {"name": "Avalon Games", "url": f"https://avalongames.gr/index.php?route=product/search&search={encoded_query}&description=true"},
         {"name": "Fantasy Gate", "url": f"https://www.fantasygate.gr/search/result?search={encoded_query}"},
-        {"name": "Cosmic Realms",    "url": "https://www.cosmicrealms.gr/collections/board-games"}
+        {"name": "Cosmic Realms",    "url": "https://www.cosmicrealms.gr/collections/board-games"},
+        {"name": "Roll 'n' Trade",   "url": "https://rollntrade.com/product-category/board-games/"}
     ]
 
     combined_data = {"search_term": game_query, "exact_matches": [], "all_results": [], "store_stats": {}}
