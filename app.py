@@ -195,6 +195,7 @@ STORE_LIST = [
     {"name": "The Dragonphoenix Inn", "url": "https://innkeeper.gr/product-category/board-games/"},
     {"name": "Lex Hobby Store",  "url": "https://www.skroutz.gr/c/259/epitrapezia/shop/29102/Lex-Hobby-Store.html"},
     {"name": "GenX",             "url": "https://www.skroutz.gr/c/259/epitrapezia/shop/27812/GenX-Gaming-Store.html"},
+    {"name": "The Bunker",       "url": "https://www.skroutz.gr/c/259/epitrapezia/shop/20233/The-Bunker.html"},
     {"name": "Public",           "url": "https://www.public.gr/cat/kids-and-toys/board-games/des-ta-ola"},
     {"name": "VP shop",          "url": "https://shop.vpsaga.com/"},
     {"name": "kiddylab",         "url": "https://www.kiddylab.gr/product-category/paixnidia-gia-paidia/epitrapezia-paixnidia/"},
@@ -1211,6 +1212,7 @@ if run_search and current_query:
                 {"name": "The Dragonphoenix Inn", "url": f"https://innkeeper.gr/?s={encoded_query}&post_type=product&dgwt_wcas=1"},
                 {"name": "Lex Hobby Store",  "url": f"https://www.skroutz.gr/c/259/epitrapezia/shop/29102/Lex-Hobby-Store.html?keyphrase={encoded_query}"},
                 {"name": "GenX",             "url": f"https://www.skroutz.gr/c/259/epitrapezia/shop/27812/GenX-Gaming-Store.html?keyphrase={encoded_query}"},
+                {"name": "The Bunker",       "url": f"https://www.skroutz.gr/c/259/epitrapezia/shop/20233/The-Bunker.html?keyphrase={encoded_query}"},
                 {"name": "Public",           "url": f"https://www.public.gr/search/?text={encoded_query}&type=product"},
                 {"name": "VP shop",          "url": f"https://shop.vpsaga.com/?s={encoded_query}&post_type=product"},
                 {"name": "kiddylab",         "url": f"https://www.kiddylab.gr/search-results?s={encoded_query}"},
@@ -1255,6 +1257,7 @@ if run_search and current_query:
                 if sname == "Gaming Galaxy":         return _m.parse_gaminggalaxy_html(content, query)
                 if sname == "The Dragonphoenix Inn": return _m.parse_dragonphoenixinn_html(content, query)
                 if sname == "GenX":                  return _m.parse_skroutz_shop_html(content, query)
+                if sname == "The Bunker":            return _m.parse_skroutz_shop_html(content, query)
                 if sname == "Public":                return _m.parse_public_html(content, query)
                 if sname == "kiddylab":              return _m.parse_kiddylab_html(content, query)
                 if sname == "Avalon Games":          return _m.parse_avalongames_html(content, query)
