@@ -191,7 +191,7 @@ def try_apostrophe_variants(original_query, store_name, content, combined_data):
             return parse_gaminggalaxy_html(content, query)
         elif store_name == "The Dragonphoenix Inn":
             return search_dragonphoenixinn(query)
-        elif store_name in ("GenX", "The Bunker"):
+        elif store_name in ("GenX", "The Bunker", "Hobby Planet"):
             return parse_skroutz_shop_html(content, query)
         elif store_name == "eFantasy":
             return search_efantasy(query)
@@ -268,7 +268,7 @@ def try_apostrophe_variants(original_query, store_name, content, combined_data):
             retry_products = parse_gaminggalaxy_html(content, modified_query)
         elif store_name == "The Dragonphoenix Inn":
             retry_products = search_dragonphoenixinn(modified_query)
-        elif store_name in ("GenX", "The Bunker"):
+        elif store_name in ("GenX", "The Bunker", "Hobby Planet"):
             retry_products = parse_skroutz_shop_html(content, modified_query)
         elif store_name == "Public":
             retry_products = search_public(modified_query)
@@ -315,7 +315,7 @@ def try_apostrophe_variants(original_query, store_name, content, combined_data):
                 elif store_name == "Public":
                     comparison_name = sanitize_public_name(p_name)
                     target_query = sanitize_public_name(modified_query)
-                elif store_name in ["No Label X", "SoHotTCG", "Tech City", "Game Theory", "Lex Hobby Store", "GenX", "The Bunker"]:
+                elif store_name in ["No Label X", "SoHotTCG", "Tech City", "Game Theory", "Lex Hobby Store", "GenX", "The Bunker", "Hobby Planet"]:
                     comparison_name = normalize_for_match(sanitize_nolabelx_name(p_name) if store_name != "Lex Hobby Store" else sanitize_lexhobby_name(p_name))
                     target_query = normalize_for_match(modified_query)
                 else:
@@ -393,7 +393,7 @@ def try_apostrophe_variants(original_query, store_name, content, combined_data):
             elif store_name == "Public":
                 comparison_name = sanitize_public_name(p_name)
                 target_query = sanitize_public_name(query_no_apostrophes)
-            elif store_name in ["No Label X", "SoHotTCG", "Tech City", "Game Theory", "Lex Hobby Store", "GenX", "The Bunker"]:
+            elif store_name in ["No Label X", "SoHotTCG", "Tech City", "Game Theory", "Lex Hobby Store", "GenX", "The Bunker", "Hobby Planet"]:
                 comparison_name = normalize_for_match(sanitize_nolabelx_name(p_name) if store_name != "Lex Hobby Store" else sanitize_lexhobby_name(p_name))
                 target_query = normalize_for_match(query_no_apostrophes)
             else:
@@ -3223,7 +3223,7 @@ parse_techcity_html = parse_skroutz_shop_html
 parse_gametheory_html = parse_skroutz_shop_html
 parse_lexhobby_html = parse_skroutz_shop_html
 
-SKROUTZ_STORES = ("No Label X", "SoHotTCG", "Tech City", "Game Theory", "Lex Hobby Store", "GenX", "The Bunker")
+SKROUTZ_STORES = ("No Label X", "SoHotTCG", "Tech City", "Game Theory", "Lex Hobby Store", "GenX", "The Bunker", "Hobby Planet")
 # Each extra page is one more Firecrawl credit. A Skroutz page holds 48 products.
 SKROUTZ_MAX_EXTRA_PAGES = 3
 
@@ -4885,7 +4885,7 @@ class _StoreCatalog:
     def _fetch_with_firecrawl(self, url):
         _firecrawl_limiter.acquire()
         try:
-            # rawHtml, because html wraps JSON feeds in page markup. Without max_age
+            # rawHtml, because html wraps the JSON in page markup. Without max_age
             # Firecrawl may answer with a copy it saved earlier.
             result = app.scrape(
                 url=url,
@@ -4999,73 +4999,6 @@ def sanitize_rollntrade_name(raw_name):
     return normalize_for_match(name)
 
 
-# Hobby Planet's role playing category is mostly dice, miniatures, figures and novels.
-_HOBBYPLANET_NOT_RPG = re.compile(
-    r"\bdice\b|\bdie set|poly(?:thed|hed)ral|miniature|deep ?cuts|nolzur|icons of the realms"
-    r"|wardlings|heroclix|warforged|frameworks|^animal adventures(?!.*sourcebook)|^hasbro"
-    r"|funko|figure|squaroe|glass stones|album|sleeves|organi[sz]er|\bcase\b|\bmug\b|\blight\b"
-    r"|\bpatch\b|\bmaps?\b|\bmats?\b|token|\bscreen\b|jigsaw|drizzt",
-    re.IGNORECASE,
-)
-
-
-def parse_hobbyplanet_feed(content):
-    """Return (product dicts, number of items) from a category page, or None if unreadable."""
-    blocks = re.split(r'<input class="product-id_\d+"', content or "")[1:]
-    products = []
-    readable = False
-    for block in blocks:
-        title = re.search(r'<h4><a href="([^"]+)">(.*?)</a></h4>', block, re.DOTALL)
-        price_html = re.search(r'<p class="price">(.*?)</p>', block, re.DOTALL)
-        if not title or not price_html:
-            continue
-        # A discounted product shows its old price first.
-        prices = re.findall(r'(\d[\d.]*),(\d\d)', re.sub(r'<[^>]+>', '', price_html.group(1)))
-        if not prices:
-            continue
-        readable = True
-        name = ' '.join(_html.unescape(title.group(2)).split())
-        # The store's data has an apostrophe in place of a capital Ά.
-        name = re.sub(r'(?<!\w)’(?=[α-ω])', 'Ά', name)
-        link = _html.unescape(title.group(1)).split('?')[0]
-        if '/paixnidia-rolwn/' in link and _HOBBYPLANET_NOT_RPG.search(name):
-            continue
-        # A product has one address per category and this one, which they share.
-        slug = urllib.parse.quote(urllib.parse.unquote(link.rstrip('/').rsplit('/', 1)[-1]))
-        euros, cents = prices[-1]
-        products.append({
-            "name": name,
-            "price": float(f"{euros.replace('.', '')}.{cents}"),
-            "is_in_stock": "Μη Διαθέσιμο" not in block,
-            "url": f"https://www.hobbyplanet.gr/{slug}",
-        })
-    return (products, len(blocks)) if readable else None
-
-
-def sanitize_hobbyplanet_name(raw_name):
-    """Strip publisher and language labels, for exact matching.
-
-    Examples: 'Επιτραπέζια Κάισσα - Azul' → 'azul',
-    'Clash of Cultures - EN - Zman Games' → 'clash of cultures'.
-    """
-    publisher = r'(?:κάισσα|κάϊσσα|zito!?|δεσύλλας?|as company|as|hasbro|mattel|ravensburger)'
-    tabletop = r'επιτραπέζι[αο]'
-    name = ' '.join((raw_name or "").split())
-    for pattern in (
-        rf'^(?:{publisher}\s*[-:]?\s+)?{tabletop}(?:\s+{publisher})?\s*[-:]?\s+',
-        r'^(?:hasbro|mattel|zito!)\s*[-:]?\s+',
-        rf'\s+-\s+(?:{tabletop}\s+)?{publisher}$',
-        # A label without English or Greek stays: that edition is a different purchase.
-        r'\s+-\s+(?:[a-z]{2,3}/)*(?:en|eng|gr)(?:/[a-z]{2,3})*(?:\s+-\s+.*)?$',
-        r'\s+\((?:[a-z]{2,3}/)*(?:en|eng|gr)(?:/[a-z]{2,3})*\)(?:\s+.*)?$',
-        r'\s*\((?:english(?:\s+(?:version|edition|language))?|refresh'
-        r'|ελληνική (?:έκδοση|γλώσσα)|νέα έκδοση)\)',
-        r'\s+english(?:\s+version)?$',
-    ):
-        name = re.sub(pattern, '', name, flags=re.IGNORECASE).strip()
-    return normalize_for_match(name)
-
-
 STORE_CATALOGS = {
     "Cosmic Realms": _StoreCatalog(
         "Cosmic Realms",
@@ -5085,17 +5018,6 @@ STORE_CATALOGS = {
         ],
         100,
         parse_rollntrade_feed,
-    ),
-    "Hobby Planet": _StoreCatalog(
-        "Hobby Planet",
-        [
-            f"https://www.hobbyplanet.gr/paixnidia/epitrapezia/{category}?limit=500&page={{page}}"
-            for category in (
-                "strathgikhs", "3enoglwssa-epitrapezia", "oikogeneiaka-pareas", "paixnidia-rolwn",
-            )
-        ],
-        500,
-        parse_hobbyplanet_feed,
     ),
 }
 
@@ -5326,7 +5248,8 @@ def search_fantasygate(game_query):
 # Nerdom and Meeple Planet are left out on purpose: both refuse direct requests
 # from Streamlit Cloud with HTTP 403 while answering other connections, so they
 # go through Firecrawl. GenX refuses Firecrawl as well, so it is read from its
-# Skroutz shop, whose prices can differ from its own site. search_nerdom,
+# Skroutz shop, whose prices can differ from its own site. Hobby Planet's site cannot
+# be reached from Streamlit Cloud or Firecrawl, so it is read the same way. search_nerdom,
 # search_meepleplanet and search_genx are kept for the day a store allows the
 # app in.
 DIRECT_SEARCH_FUNCS = {
@@ -5461,7 +5384,7 @@ def search_game_structured(game_query):
         {"name": "Fantasy Gate", "url": f"https://www.fantasygate.gr/search/result?search={encoded_query}"},
         {"name": "Cosmic Realms",    "url": "https://www.cosmicrealms.gr/collections/board-games"},
         {"name": "Roll 'n' Trade",   "url": "https://rollntrade.com/product-category/board-games/"},
-        {"name": "Hobby Planet",     "url": "https://www.hobbyplanet.gr/paixnidia/epitrapezia"}
+        {"name": "Hobby Planet",     "url": f"https://www.skroutz.gr/c/259/epitrapezia/shop/22418/Hobbyplanet.html?keyphrase={encoded_query}"}
     ]
 
     combined_data = {"search_term": game_query, "exact_matches": [], "all_results": [], "store_stats": {}}
@@ -5662,7 +5585,7 @@ def search_game_structured(game_query):
                 "Fantasy Shop", "Nerdom", "GamesUniverse",
                 "Meeple On Board", "No Label X", "SoHotTCG", "Tech City", "Game Theory",
                 "Mystery Bay", "Meeple Planet",
-                "RollnPlay", "PlayceShop", "VP shop", "Politeia", "Crystal Lotus", "Kaissa", "Gaming Galaxy", "The Dragonphoenix Inn", "GenX", "The Bunker", "kiddylab", "Avalon Games", "Fantasy Gate"
+                "RollnPlay", "PlayceShop", "VP shop", "Politeia", "Crystal Lotus", "Kaissa", "Gaming Galaxy", "The Dragonphoenix Inn", "GenX", "The Bunker", "Hobby Planet", "kiddylab", "Avalon Games", "Fantasy Gate"
             ]
 
             result, error = scrape_with_retry(app, store["url"], store_name,
@@ -5722,7 +5645,7 @@ def search_game_structured(game_query):
                         raw_products = parse_gaminggalaxy_html(content, game_query)
                     elif store_name == "The Dragonphoenix Inn":
                         raw_products = parse_dragonphoenixinn_html(content, game_query)
-                    elif store_name in ("GenX", "The Bunker"):
+                    elif store_name in ("GenX", "The Bunker", "Hobby Planet"):
                         raw_products = parse_skroutz_shop_html(content, game_query)
                     elif store_name == "kiddylab":
                         raw_products = parse_kiddylab_html(content, game_query)
@@ -5867,7 +5790,7 @@ def search_game_structured(game_query):
                         retry_raw_products = parse_gaminggalaxy_html(content, query_without_colon)
                     elif store_name == "The Dragonphoenix Inn":
                         retry_raw_products = parse_dragonphoenixinn_html(content, query_without_colon)
-                    elif store_name in ("GenX", "The Bunker"):
+                    elif store_name in ("GenX", "The Bunker", "Hobby Planet"):
                         retry_raw_products = parse_skroutz_shop_html(content, query_without_colon)
                     elif store_name == "kiddylab":
                         retry_raw_products = parse_kiddylab_html(content, query_without_colon)
@@ -5908,7 +5831,7 @@ def search_game_structured(game_query):
                         elif store_name == "eFantasy":
                             comparison_name = sanitize_efantasy_name(p_name)
                             target_query = sanitize_efantasy_name(query_without_colon)
-                        elif store_name in ["No Label X", "SoHotTCG", "Tech City", "Game Theory", "GenX", "The Bunker"]:
+                        elif store_name in ["No Label X", "SoHotTCG", "Tech City", "Game Theory", "GenX", "The Bunker", "Hobby Planet"]:
                             comparison_name = sanitize_nolabelx_name(p_name)
                             target_query = normalize_for_match(query_without_colon)
                         else:
@@ -6010,7 +5933,7 @@ def search_game_structured(game_query):
                         retry_raw_products = parse_gaminggalaxy_html(retry_content, query_without_dash)
                     elif store_name == "The Dragonphoenix Inn":
                         retry_raw_products = parse_dragonphoenixinn_html(retry_content, query_without_dash)
-                    elif store_name in ("GenX", "The Bunker"):
+                    elif store_name in ("GenX", "The Bunker", "Hobby Planet"):
                         retry_raw_products = parse_skroutz_shop_html(retry_content, query_without_dash)
                     elif store_name == "kiddylab":
                         retry_raw_products = parse_kiddylab_html(retry_content, query_without_dash)
@@ -6046,7 +5969,7 @@ def search_game_structured(game_query):
                         elif store_name == "eFantasy":
                             comparison_name = sanitize_efantasy_name(p_name)
                             target_query = sanitize_efantasy_name(query_without_dash)
-                        elif store_name in ["No Label X", "SoHotTCG", "Tech City", "Game Theory", "GenX", "The Bunker"]:
+                        elif store_name in ["No Label X", "SoHotTCG", "Tech City", "Game Theory", "GenX", "The Bunker", "Hobby Planet"]:
                             comparison_name = sanitize_nolabelx_name(p_name)
                             target_query = normalize_for_match(query_without_dash)
                         else:
