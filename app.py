@@ -39,7 +39,6 @@ def _load_scraper(modified_at):
 
 
 _mod = _load_scraper(_mod_path.stat().st_mtime)
-search_game_structured = _mod.search_game_structured
 
 from click_tracking import add_utm, build_redirect_url, summarize_store_results
 
@@ -170,7 +169,7 @@ def build_store_link(item, section, position, click_context, source):
     return build_redirect_url(CLICK_REDIRECT_URL, CLICK_SIGNING_SECRET, target_url, details)
 
 
-# ── Store list (mirrors the stores in BoardGame-Broke.py) ────────────────────
+# ── Store list (mirrors the search URLs used further down) ───────────────────
 STORE_LIST = [
     {"name": "Ozon.gr",          "url": "https://www.ozon.gr"},
     {"name": "Meeple On Board",  "url": "https://meepleonboard.gr"},
@@ -1374,8 +1373,8 @@ if run_search and current_query:
             def _store_worker(store, sem):
                 sname = store["name"]
                 # Which stores skip Firecrawl is decided by the registry in
-                # BoardGame-Broke.py (DIRECT_SEARCH_FUNCS), so both entry points
-                # stay in sync and BGB_FORCE_FIRECRAWL can pin one back at runtime.
+                # BoardGame-Broke.py (DIRECT_SEARCH_FUNCS), and BGB_FORCE_FIRECRAWL can
+                # pin one back at runtime.
                 direct_call = _m.get_direct_search_func(sname)
                 try:
                     if direct_call is not None:
