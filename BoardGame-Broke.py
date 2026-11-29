@@ -191,7 +191,7 @@ def try_apostrophe_variants(original_query, store_name, content, combined_data):
             return parse_gaminggalaxy_html(content, query)
         elif store_name == "The Dragonphoenix Inn":
             return search_dragonphoenixinn(query)
-        elif store_name == "GenX":
+        elif store_name in ("GenX", "The Bunker"):
             return parse_skroutz_shop_html(content, query)
         elif store_name == "eFantasy":
             return search_efantasy(query)
@@ -268,7 +268,7 @@ def try_apostrophe_variants(original_query, store_name, content, combined_data):
             retry_products = parse_gaminggalaxy_html(content, modified_query)
         elif store_name == "The Dragonphoenix Inn":
             retry_products = search_dragonphoenixinn(modified_query)
-        elif store_name == "GenX":
+        elif store_name in ("GenX", "The Bunker"):
             retry_products = parse_skroutz_shop_html(content, modified_query)
         elif store_name == "Public":
             retry_products = search_public(modified_query)
@@ -315,7 +315,7 @@ def try_apostrophe_variants(original_query, store_name, content, combined_data):
                 elif store_name == "Public":
                     comparison_name = sanitize_public_name(p_name)
                     target_query = sanitize_public_name(modified_query)
-                elif store_name in ["No Label X", "SoHotTCG", "Tech City", "Game Theory", "Lex Hobby Store", "GenX"]:
+                elif store_name in ["No Label X", "SoHotTCG", "Tech City", "Game Theory", "Lex Hobby Store", "GenX", "The Bunker"]:
                     comparison_name = normalize_for_match(sanitize_nolabelx_name(p_name) if store_name != "Lex Hobby Store" else sanitize_lexhobby_name(p_name))
                     target_query = normalize_for_match(modified_query)
                 else:
@@ -393,7 +393,7 @@ def try_apostrophe_variants(original_query, store_name, content, combined_data):
             elif store_name == "Public":
                 comparison_name = sanitize_public_name(p_name)
                 target_query = sanitize_public_name(query_no_apostrophes)
-            elif store_name in ["No Label X", "SoHotTCG", "Tech City", "Game Theory", "Lex Hobby Store", "GenX"]:
+            elif store_name in ["No Label X", "SoHotTCG", "Tech City", "Game Theory", "Lex Hobby Store", "GenX", "The Bunker"]:
                 comparison_name = normalize_for_match(sanitize_nolabelx_name(p_name) if store_name != "Lex Hobby Store" else sanitize_lexhobby_name(p_name))
                 target_query = normalize_for_match(query_no_apostrophes)
             else:
@@ -3223,7 +3223,7 @@ parse_techcity_html = parse_skroutz_shop_html
 parse_gametheory_html = parse_skroutz_shop_html
 parse_lexhobby_html = parse_skroutz_shop_html
 
-SKROUTZ_STORES = ("No Label X", "SoHotTCG", "Tech City", "Game Theory", "Lex Hobby Store", "GenX")
+SKROUTZ_STORES = ("No Label X", "SoHotTCG", "Tech City", "Game Theory", "Lex Hobby Store", "GenX", "The Bunker")
 # Each extra page is one more Firecrawl credit. A Skroutz page holds 48 products.
 SKROUTZ_MAX_EXTRA_PAGES = 3
 
@@ -5147,6 +5147,7 @@ def search_game_structured(game_query):
         {"name": "The Dragonphoenix Inn", "url": f"https://innkeeper.gr/?s={encoded_query}&post_type=product&dgwt_wcas=1"},
         {"name": "Lex Hobby Store", "url": f"https://www.skroutz.gr/c/259/epitrapezia/shop/29102/Lex-Hobby-Store.html?keyphrase={encoded_query}"},
         {"name": "GenX", "url": f"https://www.skroutz.gr/c/259/epitrapezia/shop/27812/GenX-Gaming-Store.html?keyphrase={encoded_query}"},
+        {"name": "The Bunker", "url": f"https://www.skroutz.gr/c/259/epitrapezia/shop/20233/The-Bunker.html?keyphrase={encoded_query}"},
         {"name": "Public", "url": f"https://www.public.gr/search?q={encoded_query}&lmp=1&facetFilters=%5B%5B%22auto_category_path:%CE%A0%CE%B1%CE%B9%CF%87%CE%BD%CE%AF%CE%B4%CE%B9%CE%B1%20%26%20%CE%A0%CE%B1%CE%B9%CE%B4%CE%B9%CE%BA%CE%AC%C2%B7ic-games%20%3E%20%CE%95%CF%80%CE%B9%CF%84%CF%81%CE%B1%CF%80%CE%AD%CE%B6%CE%B9%CE%B1%22%5D%5D"},
         {"name": "VP shop", "url": f"https://shop.vpsaga.com/?s={encoded_query}&post_type=product"},
         {"name": "kiddylab", "url": f"https://www.kiddylab.gr/search-results?s={encoded_query}"},
@@ -5352,7 +5353,7 @@ def search_game_structured(game_query):
                 "Fantasy Shop", "Nerdom", "GamesUniverse",
                 "Meeple On Board", "No Label X", "SoHotTCG", "Tech City", "Game Theory",
                 "Mystery Bay", "Meeple Planet",
-                "RollnPlay", "PlayceShop", "VP shop", "Politeia", "Crystal Lotus", "Kaissa", "Gaming Galaxy", "The Dragonphoenix Inn", "GenX", "kiddylab", "Avalon Games", "Fantasy Gate"
+                "RollnPlay", "PlayceShop", "VP shop", "Politeia", "Crystal Lotus", "Kaissa", "Gaming Galaxy", "The Dragonphoenix Inn", "GenX", "The Bunker", "kiddylab", "Avalon Games", "Fantasy Gate"
             ]
 
             result, error = scrape_with_retry(app, store["url"], store_name,
@@ -5412,7 +5413,7 @@ def search_game_structured(game_query):
                         raw_products = parse_gaminggalaxy_html(content, game_query)
                     elif store_name == "The Dragonphoenix Inn":
                         raw_products = parse_dragonphoenixinn_html(content, game_query)
-                    elif store_name == "GenX":
+                    elif store_name in ("GenX", "The Bunker"):
                         raw_products = parse_skroutz_shop_html(content, game_query)
                     elif store_name == "kiddylab":
                         raw_products = parse_kiddylab_html(content, game_query)
@@ -5557,7 +5558,7 @@ def search_game_structured(game_query):
                         retry_raw_products = parse_gaminggalaxy_html(content, query_without_colon)
                     elif store_name == "The Dragonphoenix Inn":
                         retry_raw_products = parse_dragonphoenixinn_html(content, query_without_colon)
-                    elif store_name == "GenX":
+                    elif store_name in ("GenX", "The Bunker"):
                         retry_raw_products = parse_skroutz_shop_html(content, query_without_colon)
                     elif store_name == "kiddylab":
                         retry_raw_products = parse_kiddylab_html(content, query_without_colon)
@@ -5598,7 +5599,7 @@ def search_game_structured(game_query):
                         elif store_name == "eFantasy":
                             comparison_name = sanitize_efantasy_name(p_name)
                             target_query = sanitize_efantasy_name(query_without_colon)
-                        elif store_name in ["No Label X", "SoHotTCG", "Tech City", "Game Theory", "GenX"]:
+                        elif store_name in ["No Label X", "SoHotTCG", "Tech City", "Game Theory", "GenX", "The Bunker"]:
                             comparison_name = sanitize_nolabelx_name(p_name)
                             target_query = normalize_for_match(query_without_colon)
                         else:
@@ -5700,7 +5701,7 @@ def search_game_structured(game_query):
                         retry_raw_products = parse_gaminggalaxy_html(retry_content, query_without_dash)
                     elif store_name == "The Dragonphoenix Inn":
                         retry_raw_products = parse_dragonphoenixinn_html(retry_content, query_without_dash)
-                    elif store_name == "GenX":
+                    elif store_name in ("GenX", "The Bunker"):
                         retry_raw_products = parse_skroutz_shop_html(retry_content, query_without_dash)
                     elif store_name == "kiddylab":
                         retry_raw_products = parse_kiddylab_html(retry_content, query_without_dash)
@@ -5736,7 +5737,7 @@ def search_game_structured(game_query):
                         elif store_name == "eFantasy":
                             comparison_name = sanitize_efantasy_name(p_name)
                             target_query = sanitize_efantasy_name(query_without_dash)
-                        elif store_name in ["No Label X", "SoHotTCG", "Tech City", "Game Theory", "GenX"]:
+                        elif store_name in ["No Label X", "SoHotTCG", "Tech City", "Game Theory", "GenX", "The Bunker"]:
                             comparison_name = sanitize_nolabelx_name(p_name)
                             target_query = normalize_for_match(query_without_dash)
                         else:
