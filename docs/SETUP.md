@@ -44,13 +44,14 @@ from their Skroutz shops. Ozon.gr's search needs a key
 that lasts a day. The app reads it from Ozon's site, through Firecrawl if Ozon
 refuses the request, which then costs one credit a day.
 
-Cosmic Realms and Roll 'n' Trade are not searched. The app reads their board game and
-role-playing categories, keeps them for a day, and searches those lists, so their prices
+Cosmic Realms, Roll 'n' Trade and Perfect Toys are not searched. The app reads their board
+game and role-playing categories (Perfect Toys has no role-playing games), keeps them for a day, and searches those lists, so their prices
 and stock can be a day old. If a store refuses the request the list comes through
-Firecrawl, at about two credits a day for Cosmic Realms and one per 100 products for
-Roll 'n' Trade, or again after a restart. If that fails too, the app waits 30 minutes
+Firecrawl, at about two credits a day for Cosmic Realms, one per 100 products for
+Roll 'n' Trade and five for Perfect Toys, or again after a restart. If that fails too, the app waits 30 minutes
 before trying again. Roll 'n' Trade's categories are listed by number in
-`_ROLLNTRADE_CATEGORY_IDS`, so a new role-playing category has to be added there.
+`_ROLLNTRADE_CATEGORY_IDS`, so a new role-playing category has to be added there. Perfect Toys' are in
+`_PERFECTTOYS_CATEGORIES`, and toys left out of its list in `_PERFECTTOYS_NOT_GAMES`.
 
 ### What the ❌ messages mean
 

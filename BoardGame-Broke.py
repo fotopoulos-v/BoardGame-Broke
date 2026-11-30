@@ -4532,8 +4532,8 @@ _DIRECT_HTTP_HEADERS = {
 
 
 # ── Stores read whole ────────────────────────────────────────────────────────
-# These stores refuse or limit repeated requests and their site search can't be
-# used, so their game categories are read whole, kept for a day, and searched here.
+# These stores' site search can't be used, and some refuse or limit repeated requests,
+# so their game categories are read whole, kept for a day, and searched here.
 _CATALOG_MAX_AGE = 24 * 3600
 _CATALOG_RETRY_DELAY = 30 * 60
 _CATALOG_MAX_PAGES = 12
@@ -4542,13 +4542,17 @@ _CATALOG_MAX_PAGES = 12
 class _StoreCatalog:
     """A store's game list, read from its product feeds and shared by all visitors."""
 
-    def __init__(self, store_name, feed_urls, page_size, parse_page):
-        """*feed_urls* take a page number in place of {page}. *parse_page(content)*
-        returns (product dicts, number of items on the page), or None if unreadable."""
+    def __init__(self, store_name, feed_urls, page_size, parse_page,
+                 match_text=normalize_for_match):
+        """*feed_urls* take a page number in place of {page}; *page_size* is None when
+        each one holds everything. *parse_page(content)* returns (product dicts, number
+        of items on the page), or None if unreadable. *match_text* prepares titles and
+        searches for comparison."""
         self.store_name = store_name
         self._feed_urls = feed_urls
         self._page_size = page_size
         self._parse_page = parse_page
+        self._match_text = match_text
         self._lock = threading.Lock()
         # Pages are kept one by one, so a load that fails halfway doesn't pay
         # for the pages it already has when it tries again.
@@ -4561,10 +4565,10 @@ class _StoreCatalog:
         products = self._products()
         # The list was read, so finding nothing means the store doesn't sell the game.
         mark_store_readable(self.store_name)
-        query_words = normalize_for_match(_html.unescape(game_query)).split()
+        query_words = self._match_text(_html.unescape(game_query)).split()
         return [
             dict(p) for p in products
-            if _query_words_in_text(query_words, normalize_for_match(p["name"]))
+            if _query_words_in_text(query_words, self._match_text(p["name"]))
         ]
 
     def _products(self):
@@ -4600,7 +4604,7 @@ class _StoreCatalog:
                     self._pages[url] = (time.time(), *parsed)
                 _, products, item_count = self._pages[url]
                 by_url.update((p["url"], p) for p in products)
-                if item_count < self._page_size:
+                if self._page_size is None or item_count < self._page_size:
                     break
         return list(by_url.values())
 
@@ -4730,6 +4734,68 @@ def sanitize_rollntrade_name(raw_name):
     return normalize_for_match(name)
 
 
+_PERFECTTOYS_CATEGORIES = (
+    "paidika-epitrapezia",
+    "oikogeneiaka-epitrapezia-1",
+    "epitrapezia-karton-1",
+    "epitrapezia-enilikon",
+    "epitrapezia-stratigikis",
+)
+# Toys and accessories listed among the games. Plain card decks are left out,
+# but not the Tichu deck or games that come with one.
+_PERFECTTOYS_NOT_GAMES = re.compile(
+    r'\bμπρελοκ\b|\bψαρεματ|\bφλιπερ\b|^bead bazaar\b|^πινακας\b'
+    r'|\bλευκα ζαρια$|^πουλια για ταβλι$|\bhalmastones$|^συσκευη ανακατεματος'
+    r'|^(?!παιχνιδι\b|.*\btichu\b).*\bτραπουλα\b'
+)
+
+
+def perfecttoys_match_text(text):
+    """Normalize *text* without accents: Perfect Toys writes Greek titles without them."""
+    decomposed = unicodedata.normalize('NFD', normalize_for_match(text))
+    return ''.join(c for c in decomposed if not unicodedata.combining(c))
+
+
+def parse_perfecttoys_html(content):
+    """Return (product dicts, number of items) from a category page, or None if unreadable."""
+    cards = re.split(r'(?=<div class="[^"]*\bpf-card\b)', content or "")[1:]
+    products = []
+    readable = 0
+    for card in cards:
+        title = re.search(r'\bdata-title="([^"]*)"', card)
+        price = re.search(r'\bdata-price="(\d+(?:\.\d+)?)"', card)
+        available = re.search(r'\bdata-avail="(\d)"', card)
+        link = re.search(r'<a href="([^"]+)" class="morebtn"', card)
+        if not (title and price and available and link):
+            continue
+        readable += 1
+        name = ' '.join(_html.unescape(title[1]).split())
+        if float(price[1]) <= 0 or _PERFECTTOYS_NOT_GAMES.search(perfecttoys_match_text(name)):
+            continue
+        products.append({
+            "name": name,
+            "price": float(price[1]),
+            "is_in_stock": available[1] == "1",
+            "url": urllib.parse.urljoin("https://www.perfectoys.gr/", _html.unescape(link[1])),
+        })
+    return (products, readable) if readable else None
+
+
+def sanitize_perfecttoys_name(raw_name):
+    """Strip publisher, "board game", edition and age labels, for exact matching.
+
+    Example: 'ΚΑΙΣΣΑ ΟΙΚΟΓΕΝΕΙΑΚΟ ΕΠΙΤΡΑΠΕΖΙΟ AZUL' → 'azul'.
+    """
+    name = perfecttoys_match_text(raw_name)
+    name = re.sub(
+        r'^(?:(?:καισσα|as games|as|zito|ravensburger|smartgames|lisciani'
+        r'|οικογενειακο|παιδικο|επιτραπεζιο|παιχνιδι|στρατηγικης|καρτων|ενηλικων)\s+)+',
+        '', name,
+    )
+    name = re.sub(r'\s+για (?:ηλικιες )?\d+\+?\s*(?:χρονων|ετων).*$', '', name)
+    return re.sub(r'\s+(?:νεα )?(?:ελληνικη |αγγλικη )?εκδοση$|\s+refresh$', '', name)
+
+
 STORE_CATALOGS = {
     "Cosmic Realms": _StoreCatalog(
         "Cosmic Realms",
@@ -4749,6 +4815,13 @@ STORE_CATALOGS = {
         ],
         100,
         parse_rollntrade_feed,
+    ),
+    "Perfect Toys": _StoreCatalog(
+        "Perfect Toys",
+        [f"https://www.perfectoys.gr/{category}" for category in _PERFECTTOYS_CATEGORIES],
+        None,
+        parse_perfecttoys_html,
+        perfecttoys_match_text,
     ),
 }
 
