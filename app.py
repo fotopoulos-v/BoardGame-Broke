@@ -203,7 +203,8 @@ STORE_LIST = [
     {"name": "Cosmic Realms",    "url": "https://www.cosmicrealms.gr/collections/board-games"},
     {"name": "Roll 'n' Trade",   "url": "https://rollntrade.com/product-category/board-games/"},
     {"name": "Hobby Planet",     "url": "https://www.skroutz.gr/c/259/epitrapezia/shop/22418/Hobbyplanet.html"},
-    {"name": "Perfect Toys",     "url": "https://www.perfectoys.gr/oikogeneiaka-epitrapezia-1"}
+    {"name": "Perfect Toys",     "url": "https://www.perfectoys.gr/oikogeneiaka-epitrapezia-1"},
+    {"name": "My Friends Games", "url": "https://myfriendsgames.com/"}
     ]
 
 
@@ -1224,7 +1225,8 @@ if run_search and current_query:
                 {"name": "Cosmic Realms",    "url": "https://www.cosmicrealms.gr/collections/board-games"},
                 {"name": "Roll 'n' Trade",   "url": "https://rollntrade.com/product-category/board-games/"},
                 {"name": "Hobby Planet",     "url": f"https://www.skroutz.gr/c/259/epitrapezia/shop/22418/Hobbyplanet.html?keyphrase={encoded_query}"},
-                {"name": "Perfect Toys",     "url": "https://www.perfectoys.gr/oikogeneiaka-epitrapezia-1"}
+                {"name": "Perfect Toys",     "url": "https://www.perfectoys.gr/oikogeneiaka-epitrapezia-1"},
+                {"name": "My Friends Games", "url": "https://myfriendsgames.com/"}
             ]
             stores = [s for s in all_stores if s["name"] in active_store_names]
 
@@ -1289,7 +1291,8 @@ if run_search and current_query:
                         p_url   = getattr(p, "url", "")
                     if not p_url or p_url in seen_urls:
                         continue
-                    match_text  = _m.perfecttoys_match_text if sname == "Perfect Toys" else _m.normalize_for_match
+                    catalog     = _m.STORE_CATALOGS.get(sname)
+                    match_text  = catalog.match_text if catalog else _m.normalize_for_match
                     query_norm  = match_text(target_query)
                     query_words = query_norm.split() if query_norm else []
                     name_norm   = _m.eFantasy_match_text(p_name) if sname == "eFantasy" else match_text(p_name)
@@ -1310,6 +1313,9 @@ if run_search and current_query:
                     elif sname == "Perfect Toys":
                         comparison_name = _m.sanitize_perfecttoys_name(p_name)
                         exact_target    = _m.sanitize_perfecttoys_name(target_query)
+                    elif sname == "My Friends Games":
+                        comparison_name = _m.sanitize_myfriendsgames_name(p_name)
+                        exact_target    = _m.sanitize_myfriendsgames_name(target_query)
                     elif sname in _m.SKROUTZ_STORES:
                         comparison_name = _m.normalize_for_match(
                             _m.sanitize_nolabelx_name(p_name) if sname != "Lex Hobby Store"

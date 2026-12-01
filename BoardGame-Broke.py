@@ -4494,6 +4494,12 @@ _CATALOG_MAX_PAGES = 25
 _CATALOG_FIRECRAWL_ATTEMPTS = 3
 
 
+def match_text_without_accents(text):
+    """Normalize *text* for stores that write Greek titles with and without accents."""
+    decomposed = unicodedata.normalize('NFD', normalize_for_match(text))
+    return ''.join(c for c in decomposed if not unicodedata.combining(c))
+
+
 class _StoreCatalog:
     """A store's game list, read from its product feeds and shared by all visitors."""
 
@@ -4507,7 +4513,7 @@ class _StoreCatalog:
         self._feed_urls = feed_urls
         self._page_size = page_size
         self._parse_page = parse_page
-        self._match_text = match_text
+        self.match_text = match_text
         self._lock = threading.Lock()
         # Pages are kept one by one, so a load that fails halfway doesn't pay
         # for the pages it already has when it tries again.
@@ -4520,10 +4526,10 @@ class _StoreCatalog:
         products = self._products()
         # The list was read, so finding nothing means the store doesn't sell the game.
         mark_store_readable(self.store_name)
-        query_words = self._match_text(_html.unescape(game_query)).split()
+        query_words = self.match_text(_html.unescape(game_query)).split()
         return [
             dict(p) for p in products
-            if _query_words_in_text(query_words, self._match_text(p["name"]))
+            if _query_words_in_text(query_words, self.match_text(p["name"]))
         ]
 
     def _products(self):
@@ -4707,14 +4713,9 @@ _PERFECTTOYS_CATEGORIES = (
 _PERFECTTOYS_NOT_GAMES = re.compile(
     r'\bμπρελοκ\b|\bψαρεματ|\bφλιπερ\b|^bead bazaar\b|^πινακας\b'
     r'|\bλευκα ζαρια$|^πουλια για ταβλι$|\bhalmastones$|^συσκευη ανακατεματος'
+    r'|\bdeck protector\b|\bwaddingtons no\.?\s?1\b'
     r'|^(?!παιχνιδι\b|.*\btichu\b).*\bτραπουλα\b'
 )
-
-
-def perfecttoys_match_text(text):
-    """Normalize *text* without accents: Perfect Toys writes Greek titles without them."""
-    decomposed = unicodedata.normalize('NFD', normalize_for_match(text))
-    return ''.join(c for c in decomposed if not unicodedata.combining(c))
 
 
 def parse_perfecttoys_html(content):
@@ -4730,8 +4731,9 @@ def parse_perfecttoys_html(content):
         if not (title and price and available and link):
             continue
         readable += 1
-        name = ' '.join(_html.unescape(title[1]).split())
-        if float(price[1]) <= 0 or _PERFECTTOYS_NOT_GAMES.search(perfecttoys_match_text(name)):
+        # Some titles are escaped twice.
+        name = ' '.join(_html.unescape(_html.unescape(title[1])).split())
+        if float(price[1]) <= 0 or _PERFECTTOYS_NOT_GAMES.search(match_text_without_accents(name)):
             continue
         products.append({
             "name": name,
@@ -4747,7 +4749,7 @@ def sanitize_perfecttoys_name(raw_name):
 
     Example: 'ΚΑΙΣΣΑ ΟΙΚΟΓΕΝΕΙΑΚΟ ΕΠΙΤΡΑΠΕΖΙΟ AZUL' → 'azul'.
     """
-    name = perfecttoys_match_text(raw_name)
+    name = match_text_without_accents(raw_name)
     name = re.sub(
         r'^(?:(?:καισσα|as games|as|zito|ravensburger|smartgames|lisciani'
         r'|οικογενειακο|παιδικο|επιτραπεζιο|παιχνιδι|στρατηγικης|καρτων|ενηλικων)\s+)+',
@@ -4794,6 +4796,59 @@ def parse_nerdom_category(content):
     return (products, len(cards)) if readable or not cards else None
 
 
+# The store also rents games out. Each rental is in the rentals category and has the
+# word in its title; either one is enough to leave it out, so that a rental fee never
+# shows up as a price.
+_MYFRIENDS_RENTAL = re.compile(r'ενοικι')
+_MYFRIENDS_RENTAL_CATEGORY_ID = 42
+_MYFRIENDS_ACCESSORY_CATEGORY_IDS = {65, 66}
+_MYFRIENDS_NOT_GAMES = re.compile(r'\bchess timer\b')
+
+
+def parse_myfriendsgames_feed(content):
+    """Return (product dicts, number of items) from a WooCommerce feed, or None if unreadable."""
+    try:
+        items = json.loads(content or "")
+        products = []
+        for item in items:
+            name = ' '.join(_html.unescape(item["name"]).split())
+            category_ids = {c["id"] for c in item["categories"]}
+            labels = [name, urllib.parse.unquote(item["permalink"])]
+            labels += [_html.unescape(c["name"]) for c in item["categories"]]
+            if _MYFRIENDS_RENTAL_CATEGORY_ID in category_ids or any(
+                _MYFRIENDS_RENTAL.search(match_text_without_accents(label)) for label in labels
+            ):
+                continue
+            if category_ids & _MYFRIENDS_ACCESSORY_CATEGORY_IDS:
+                continue
+            if _MYFRIENDS_NOT_GAMES.search(match_text_without_accents(name)):
+                continue
+            prices = item["prices"]
+            price = int(prices["price"]) / 10 ** prices["currency_minor_unit"]
+            if price <= 0:
+                continue
+            products.append({
+                "name": name,
+                "price": price,
+                "is_in_stock": bool(item["is_in_stock"]),
+                "url": item["permalink"],
+            })
+        return products, len(items)
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
+def sanitize_myfriendsgames_name(raw_name):
+    """Strip years, language labels and the "board game" prefix, for exact matching.
+
+    Example: 'Scythe (2016)' → 'scythe'.
+    """
+    name = match_text_without_accents(raw_name)
+    name = re.sub(r'\((?:(?:19|20)\d\d|(?:ελληνικη|αγγλικη|νεα) εκδοση|en|εν|gr)\)', ' ', name)
+    name = re.sub(r'^επιτραπεζιο παιχνιδι\s+(?=\S)', '', ' '.join(name.split()))
+    return name
+
+
 STORE_CATALOGS = {
     "Cosmic Realms": _StoreCatalog(
         "Cosmic Realms",
@@ -4819,7 +4874,19 @@ STORE_CATALOGS = {
         [f"https://www.perfectoys.gr/{category}" for category in _PERFECTTOYS_CATEGORIES],
         None,
         parse_perfecttoys_html,
-        perfecttoys_match_text,
+        match_text_without_accents,
+    ),
+    "My Friends Games": _StoreCatalog(
+        "My Friends Games",
+        # Not limited to categories: some games for sale have none.
+        [
+            "https://myfriendsgames.com/wp-json/wc/store/v1/products"
+            "?per_page=100&page={page}&orderby=id&order=asc"
+            "&_fields=id,name,permalink,prices,categories,is_in_stock"
+        ],
+        100,
+        parse_myfriendsgames_feed,
+        match_text_without_accents,
     ),
     "Nerdom": _StoreCatalog(
         "Nerdom",

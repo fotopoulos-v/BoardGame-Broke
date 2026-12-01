@@ -44,11 +44,12 @@ from their Skroutz shops. Ozon.gr's search needs a key
 that lasts a day. The app reads it from Ozon's site, through Firecrawl if Ozon
 refuses the request, which then costs one credit a day.
 
-Cosmic Realms, Roll 'n' Trade, Perfect Toys and Nerdom are not searched. The app reads their
-board game and role-playing categories (Perfect Toys and Nerdom only have board games),
+Cosmic Realms, Roll 'n' Trade, Perfect Toys, Nerdom and My Friends Games are not searched.
+The app reads their board game and role-playing categories (Perfect Toys and Nerdom only
+have board games; My Friends Games is read whole, without its rentals and accessories),
 keeps them for a day, and searches those lists, so their prices and stock can be a day old. If a store refuses the request the list comes through
 Firecrawl, at about two credits a day for Cosmic Realms, one per 100 products for
-Roll 'n' Trade, five for Perfect Toys and one per 52 products for Nerdom (14 on
+Roll 'n' Trade, five for Perfect Toys, three for My Friends Games and one per 52 products for Nerdom (14 on
 1 December 2026, and always through Firecrawl so far), or again after a restart. If that fails too, the app waits 30 minutes
 before trying again. Roll 'n' Trade's categories are listed by number in
 `_ROLLNTRADE_CATEGORY_IDS`, so a new role-playing category has to be added there. Perfect Toys' are in
