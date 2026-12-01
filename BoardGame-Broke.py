@@ -4494,10 +4494,24 @@ _CATALOG_MAX_PAGES = 25
 _CATALOG_FIRECRAWL_ATTEMPTS = 3
 
 
+# Latin letters that look like Greek ones, which stores type by mistake in Greek words.
+_GREEK_LOOKALIKES = str.maketrans("abehikmnoptxyz", "αβεηικμνορτχυζ")
+
+
+def _fix_lookalike_letters(match):
+    """Return the word with its Latin letters as Greek, if it mixes Greek with look-alikes."""
+    word = match[0]
+    fixed = word.translate(_GREEK_LOOKALIKES)
+    has_greek = re.search(r'[α-ω]', word)
+    # A Latin letter left over means that the mix is intended, as in "χαχανοquiz".
+    return fixed if has_greek and not re.search(r'[a-z]', fixed) else word
+
+
 def match_text_without_accents(text):
     """Normalize *text* for stores that write Greek titles with and without accents."""
     decomposed = unicodedata.normalize('NFD', normalize_for_match(text))
-    return ''.join(c for c in decomposed if not unicodedata.combining(c))
+    plain = ''.join(c for c in decomposed if not unicodedata.combining(c))
+    return re.sub(r'[^\W\d_]+', _fix_lookalike_letters, plain)
 
 
 class _StoreCatalog:
