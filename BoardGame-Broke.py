@@ -4518,17 +4518,22 @@ class _StoreCatalog:
     """A store's game list, read from its product feeds and shared by all visitors."""
 
     def __init__(self, store_name, feed_urls, page_size, parse_page,
-                 match_text=normalize_for_match):
+                 match_text=normalize_for_match, parse_stock=None):
         """*feed_urls* take a page number in place of {page}; *page_size* is None when
         each one holds everything. *parse_page(content)* returns (product dicts, number
         of items on the page), or None if unreadable. *match_text* prepares titles and
-        searches for comparison."""
+        searches for comparison. *parse_stock(content)* is for stores whose lists don't
+        show stock: it reads a product page and returns True, False, or None if unreadable."""
         self.store_name = store_name
         self._feed_urls = feed_urls
         self._page_size = page_size
         self._parse_page = parse_page
         self.match_text = match_text
+        self._parse_stock = parse_stock
         self._lock = threading.Lock()
+        # Separate from _lock, so reading stock doesn't hold up other searches' lists.
+        self._stock_lock = threading.Lock()
+        self._stock = {}
         # Pages are kept one by one, so a load that fails halfway doesn't pay
         # for the pages it already has when it tries again.
         self._pages = {}
@@ -4541,10 +4546,35 @@ class _StoreCatalog:
         # The list was read, so finding nothing means the store doesn't sell the game.
         mark_store_readable(self.store_name)
         query_words = self.match_text(_html.unescape(game_query)).split()
-        return [
+        found = [
             dict(p) for p in products
             if _query_words_in_text(query_words, self.match_text(p["name"]))
         ]
+        if self._parse_stock and found:
+            self._add_stock(found)
+        return found
+
+    def _add_stock(self, products):
+        """Set the stock of *products* from their own pages, each kept for a day."""
+        with self._stock_lock:
+            ask_store = not _is_forced_firecrawl(self.store_name)
+            for product in products:
+                url = product["url"]
+                read_at, in_stock = self._stock.get(url, (0, None))
+                if time.time() - read_at >= _CATALOG_MAX_AGE:
+                    in_stock = self._fetch_from_store(url, self._parse_stock) if ask_store else None
+                    if in_stock is None:
+                        # A store that refuses one page is not asked for the others.
+                        ask_store = False
+                        try:
+                            in_stock = self._fetch_with_firecrawl(url, self._parse_stock)
+                        except DirectSearchError:
+                            # Unknown stock counts as out of stock, and is read again
+                            # by the next search.
+                            in_stock = None
+                    if in_stock is not None:
+                        self._stock[url] = (time.time(), in_stock)
+                product["is_in_stock"] = bool(in_stock)
 
     def _products(self):
         with self._lock:
@@ -4583,16 +4613,16 @@ class _StoreCatalog:
                     break
         return list(by_url.values())
 
-    def _fetch_from_store(self, url):
+    def _fetch_from_store(self, url, parse=None):
         """Return the parsed page, or None if the store refuses or sends a check page."""
         import requests as _requests
         try:
             response = _get_result_page(_requests.get, url, 1, headers=_DIRECT_HTTP_HEADERS)
         except DirectSearchError:
             return None
-        return self._parse_page(response.text)
+        return (parse or self._parse_page)(response.text)
 
-    def _fetch_with_firecrawl(self, url):
+    def _fetch_with_firecrawl(self, url, parse=None):
         for attempt in range(1, _CATALOG_FIRECRAWL_ATTEMPTS + 1):
             _firecrawl_limiter.acquire()
             try:
@@ -4614,8 +4644,8 @@ class _StoreCatalog:
                 raise DirectSearchError(
                     f"no response from the store (Firecrawl failed too: {type(exc).__name__})"
                 )
-        parsed = self._parse_page(getattr(result, "raw_html", ""))
-        if not parsed:
+        parsed = (parse or self._parse_page)(getattr(result, "raw_html", ""))
+        if parsed is None:
             raise DirectSearchError("the store's product list could not be read")
         return parsed
 
@@ -4908,6 +4938,62 @@ def sanitize_onemoregame_name(raw_name):
     return ' '.join(name.split())
 
 
+_MINIATUREGAMES_NOT_GAMES = re.compile(
+    r'\b(?:measuring tool|blast markers|sand timers|combat ruler)\b', re.IGNORECASE
+)
+
+
+def parse_miniaturegames_html(content):
+    """Return (product dicts, number of items) from a category page, or None if unreadable."""
+    content = content or ""
+    if 'id="input-limit"' not in content:
+        # Some addresses lead to the home page, whose products must not be read.
+        empty = re.search(r'Δεν υπάρχουν προϊόντα σε αυτήν|There are no products to list', content)
+        return ([], 0) if empty else None
+    cards = re.split(r'(?=<div class="product-layout)', content)[1:]
+    products = []
+    readable = 0
+    for card in cards:
+        link = re.search(r'<h4><a href="([^"]+)">(.*?)</a>', card, re.DOTALL)
+        # "1.234,50€" on Greek pages, "1,234.50€" on English ones.
+        price = re.search(r'<p class="price">\s*(?:<span[^>]*>\s*)?([\d.,]*\d[.,]\d\d)€', card)
+        if not (link and price):
+            continue
+        readable += 1
+        name = ' '.join(_html.unescape(link[2]).split())
+        amount = int(re.sub(r'\D', '', price[1])) / 100
+        if amount <= 0 or _MINIATUREGAMES_NOT_GAMES.search(name):
+            continue
+        # The site links to http, which leads to the home page instead of the product.
+        url = urllib.parse.urlsplit(_html.unescape(link[1]))
+        products.append({
+            "name": name,
+            "price": amount,
+            # The list doesn't show stock: it is read from the product's own page.
+            "is_in_stock": False,
+            "url": urllib.parse.urlunsplit(
+                ("https", url.netloc, urllib.parse.quote(url.path, safe="/%"), "", "")
+            ),
+        })
+    return (products, len(cards)) if readable else None
+
+
+def parse_miniaturegames_stock(content):
+    """Return whether a product page says it is in stock, or None if unreadable."""
+    # The page comes in Greek or English, depending on the request's language.
+    stock = re.search(r'(?:Διαθεσιμότητα|Availability):\s*([^<]+?)\s*<', content or "")
+    return stock[1].lower() in ("διαθέσιμο", "in stock") if stock else None
+
+
+def sanitize_miniaturegames_name(raw_name):
+    """Strip the "core game" label, for exact matching.
+
+    Example: 'Catapult Feud core game' → 'catapult feud'.
+    """
+    name = re.sub(r'\(core (?:game|box)\)|\score (?:game|box)$', ' ', raw_name or "", flags=re.IGNORECASE)
+    return normalize_for_match(name)
+
+
 STORE_CATALOGS = {
     "Cosmic Realms": _StoreCatalog(
         "Cosmic Realms",
@@ -4956,6 +5042,16 @@ STORE_CATALOGS = {
         12,
         parse_onemoregame_html,
         match_text_without_accents,
+    ),
+    "Miniature Games": _StoreCatalog(
+        "Miniature Games",
+        [
+            f"https://www.miniaturegames.gr/{category}?limit=100&page={{page}}"
+            for category in ("Board-Games", "Accessories/RPG-")
+        ],
+        100,
+        parse_miniaturegames_html,
+        parse_stock=parse_miniaturegames_stock,
     ),
     "Nerdom": _StoreCatalog(
         "Nerdom",
