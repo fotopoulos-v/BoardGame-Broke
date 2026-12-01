@@ -1197,7 +1197,7 @@ if run_search and current_query:
                 {"name": "The Game Rules",   "url": f"https://www.thegamerules.com/index.php?route=product/search&search={encoded_query}&description=true"},
                 {"name": "Fantasy Shop",     "url": _m.build_fantasyshop_search_url(game_query)},
                 {"name": "Boards of Madness","url": f"https://boardsofmadness.com/?s={encoded_query}&post_type=product&dgwt_wcas=1"},
-                {"name": "Nerdom",           "url": f"https://www.nerdom.gr/el/search?keyword={encoded_query}"},
+                {"name": "Nerdom",           "url": "https://www.nerdom.gr/el/epitrapezia-pazl/epitrapezia-paixnidia"},
                 {"name": "eFantasy",         "url": f"https://www.efantasy.gr/el/search-results?αναζήτηση={encoded_query}"},
                 {"name": "Mystery Bay",      "url": f"https://www.mystery-bay.com/search-results?q={encoded_query}"},
                 {"name": "Meeple Planet",    "url": f"https://meeple-planet.com/?s={encoded_query}&post_type=product"},
@@ -1245,7 +1245,6 @@ if run_search and current_query:
                 if sname == "epitrapez.io":          return _m.parse_epitrapezio_html(content, query)
                 if sname == "Fantasy Shop":          return _m.parse_fantasyshop_html(content, query)
                 if sname == "VP shop":               return _m.parse_vpshop_html(content, query)
-                if sname == "Nerdom":                return _m.parse_nerdom_html(content, query)
                 if sname == "Ozon.gr":               return _m.parse_ozon_html(content, query)
                 if sname == "Meeple On Board":       return _m.parse_meepleonboard_html(content, query)
                 if sname == "No Label X":            return _m.parse_nolabelx_html(content, query)
