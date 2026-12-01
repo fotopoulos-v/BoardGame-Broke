@@ -4849,6 +4849,30 @@ _MYFRIENDS_ACCESSORY_CATEGORY_IDS = {65, 66}
 _MYFRIENDS_NOT_GAMES = re.compile(r'\bchess timer\b')
 
 
+_BACKORDER_LABEL = "[Backorder] "
+
+
+def _woocommerce_product(item, name):
+    """Return the product dict of a WooCommerce feed *item*, or None if it has no price."""
+    prices = item["prices"]
+    price = int(prices["price"]) / 10 ** prices["currency_minor_unit"]
+    if price <= 0:
+        return None
+    # The feed counts backorders as in stock, but the store doesn't have them now.
+    on_backorder = bool(item["is_on_backorder"])
+    return {
+        "name": _BACKORDER_LABEL + name if on_backorder else name,
+        "price": price,
+        "is_in_stock": bool(item["is_in_stock"]) and not on_backorder,
+        "url": item["permalink"],
+    }
+
+
+def _strip_backorder_label(name):
+    """Return *name* without the label, which doesn't make it a different game."""
+    return (name or "").removeprefix(_BACKORDER_LABEL)
+
+
 def parse_myfriendsgames_feed(content):
     """Return (product dicts, number of items) from a WooCommerce feed, or None if unreadable."""
     try:
@@ -4867,16 +4891,9 @@ def parse_myfriendsgames_feed(content):
                 continue
             if _MYFRIENDS_NOT_GAMES.search(match_text_without_accents(name)):
                 continue
-            prices = item["prices"]
-            price = int(prices["price"]) / 10 ** prices["currency_minor_unit"]
-            if price <= 0:
-                continue
-            products.append({
-                "name": name,
-                "price": price,
-                "is_in_stock": bool(item["is_in_stock"]),
-                "url": item["permalink"],
-            })
+            product = _woocommerce_product(item, name)
+            if product:
+                products.append(product)
         return products, len(items)
     except (ValueError, KeyError, TypeError, AttributeError):
         return None
@@ -4887,7 +4904,7 @@ def sanitize_myfriendsgames_name(raw_name):
 
     Example: 'Scythe (2016)' → 'scythe'.
     """
-    name = match_text_without_accents(raw_name)
+    name = match_text_without_accents(_strip_backorder_label(raw_name))
     name = re.sub(r'\((?:(?:19|20)\d\d|(?:ελληνικη|αγγλικη|νεα) εκδοση|en|εν|gr)\)', ' ', name)
     name = re.sub(r'^επιτραπεζιο παιχνιδι\s+(?=\S)', '', ' '.join(name.split()))
     return name
@@ -4994,6 +5011,55 @@ def sanitize_miniaturegames_name(raw_name):
     return normalize_for_match(name)
 
 
+_PLAYHOUSE_CATEGORY_IDS = (
+    89,    # Board Games, with its subcategories
+    2155,  # RPG: Adventures & Campaigns
+    224,   # RPG: Core Rulebooks
+    228,   # RPG: Starter Sets
+)
+# Board Games Accessories, all Accessories, and Creative Play toys.
+_PLAYHOUSE_EXCLUDED_CATEGORY_IDS = {219, 93, 128}
+# Accessories, miniatures and toys that are only listed as games.
+_PLAYHOUSE_NOT_GAMES = re.compile(
+    r'^warhammer 40000 –|^v cube\b|\bplaying cards$|^wooden chess table$'
+    r'|\bdeluxe upgrade pack$|\bwooden lighthouse$|\bnesting box$|\bpencil & dice bag$',
+    re.IGNORECASE,
+)
+
+
+def playhouse_match_text(text):
+    """Normalize *text*, reading the store's "Carcassone" as Carcassonne."""
+    return re.sub(r'\bcarcassone\b', 'carcassonne', normalize_for_match(text))
+
+
+def parse_playhouse_feed(content):
+    """Return (product dicts, number of items) from a WooCommerce feed, or None if unreadable."""
+    try:
+        items = json.loads(content or "")
+        products = []
+        for item in items:
+            name = ' '.join(_html.unescape(item["name"]).split())
+            category_ids = {c["id"] for c in item["categories"]}
+            if category_ids & _PLAYHOUSE_EXCLUDED_CATEGORY_IDS or _PLAYHOUSE_NOT_GAMES.search(name):
+                continue
+            product = _woocommerce_product(item, name)
+            if product:
+                products.append(product)
+        return products, len(items)
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
+def sanitize_playhouse_name(raw_name):
+    """Strip the labels that don't make a different game, for exact matching.
+
+    Example: 'Azul (Greek Edition)' → 'azul'. Foreign-language editions keep theirs.
+    """
+    name = playhouse_match_text(_strip_backorder_label(raw_name))
+    name = re.sub(r'\(\s*(?:greek|english|refresh)(?:,? new)?(?: edition| version)?\)', ' ', name)
+    return ' '.join(name.split())
+
+
 STORE_CATALOGS = {
     "Cosmic Realms": _StoreCatalog(
         "Cosmic Realms",
@@ -5027,7 +5093,7 @@ STORE_CATALOGS = {
         [
             "https://myfriendsgames.com/wp-json/wc/store/v1/products"
             "?per_page=100&page={page}&orderby=id&order=asc"
-            "&_fields=id,name,permalink,prices,categories,is_in_stock"
+            "&_fields=id,name,permalink,prices,categories,is_in_stock,is_on_backorder"
         ],
         100,
         parse_myfriendsgames_feed,
@@ -5052,6 +5118,18 @@ STORE_CATALOGS = {
         100,
         parse_miniaturegames_html,
         parse_stock=parse_miniaturegames_stock,
+    ),
+    "Playhouse": _StoreCatalog(
+        "Playhouse",
+        [
+            "https://playhousegames.eu/wp-json/wc/store/v1/products"
+            f"?category={','.join(map(str, _PLAYHOUSE_CATEGORY_IDS))}&per_page=100&page={{page}}"
+            "&orderby=id&order=asc"
+            "&_fields=id,name,permalink,prices,categories,is_in_stock,is_on_backorder"
+        ],
+        100,
+        parse_playhouse_feed,
+        playhouse_match_text,
     ),
     "Nerdom": _StoreCatalog(
         "Nerdom",

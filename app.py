@@ -206,7 +206,8 @@ STORE_LIST = [
     {"name": "Perfect Toys",     "url": "https://www.perfectoys.gr/oikogeneiaka-epitrapezia-1"},
     {"name": "My Friends Games", "url": "https://myfriendsgames.com/"},
     {"name": "One More Game",    "url": "https://onemoregame.gr/el/category/epitrapezia-paichnidia"},
-    {"name": "Miniature Games",  "url": "https://www.miniaturegames.gr/Board-Games"}
+    {"name": "Miniature Games",  "url": "https://www.miniaturegames.gr/Board-Games"},
+    {"name": "Playhouse",        "url": "https://playhousegames.eu/product-category/board-games/"}
     ]
 
 
@@ -1230,7 +1231,8 @@ if run_search and current_query:
                 {"name": "Perfect Toys",     "url": "https://www.perfectoys.gr/oikogeneiaka-epitrapezia-1"},
                 {"name": "My Friends Games", "url": "https://myfriendsgames.com/"},
                 {"name": "One More Game",    "url": "https://onemoregame.gr/el/category/epitrapezia-paichnidia"},
-                {"name": "Miniature Games",  "url": "https://www.miniaturegames.gr/Board-Games"}
+                {"name": "Miniature Games",  "url": "https://www.miniaturegames.gr/Board-Games"},
+                {"name": "Playhouse",        "url": "https://playhousegames.eu/product-category/board-games/"}
             ]
             stores = [s for s in all_stores if s["name"] in active_store_names]
 
@@ -1326,6 +1328,9 @@ if run_search and current_query:
                     elif sname == "Miniature Games":
                         comparison_name = _m.sanitize_miniaturegames_name(p_name)
                         exact_target    = _m.sanitize_miniaturegames_name(target_query)
+                    elif sname == "Playhouse":
+                        comparison_name = _m.sanitize_playhouse_name(p_name)
+                        exact_target    = _m.sanitize_playhouse_name(target_query)
                     elif sname in _m.SKROUTZ_STORES:
                         comparison_name = _m.normalize_for_match(
                             _m.sanitize_nolabelx_name(p_name) if sname != "Lex Hobby Store"
