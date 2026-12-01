@@ -4713,6 +4713,7 @@ _PERFECTTOYS_CATEGORIES = (
 _PERFECTTOYS_NOT_GAMES = re.compile(
     r'\bμπρελοκ\b|\bψαρεματ|\bφλιπερ\b|^bead bazaar\b|^πινακας\b'
     r'|\bλευκα ζαρια$|^πουλια για ταβλι$|\bhalmastones$|^συσκευη ανακατεματος'
+    r'|\bdeck protector\b|\bwaddingtons no\.?\s?1\b'
     r'|^(?!παιχνιδι\b|.*\btichu\b).*\bτραπουλα\b'
 )
 
@@ -4730,7 +4731,8 @@ def parse_perfecttoys_html(content):
         if not (title and price and available and link):
             continue
         readable += 1
-        name = ' '.join(_html.unescape(title[1]).split())
+        # Some titles are escaped twice.
+        name = ' '.join(_html.unescape(_html.unescape(title[1])).split())
         if float(price[1]) <= 0 or _PERFECTTOYS_NOT_GAMES.search(match_text_without_accents(name)):
             continue
         products.append({
