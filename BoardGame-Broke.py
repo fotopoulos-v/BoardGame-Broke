@@ -2506,52 +2506,6 @@ def _is_fantasyshop_boardgame(name):
     lower = name.lower()
     return not any(kw in lower for kw in _FANTASYSHOP_EXCLUDE_KEYWORDS)
 
-# Greek name prefixes that indicate a board game / expansion on Nerdom.
-_NERDOM_BG_KEYWORDS = [
-    "επιτραπέζιο",       # "board [game]"
-    "επέκταση",          # "expansion"
-]
-
-def _is_nerdom_boardgame(name):
-    """Return True if the Nerdom product name indicates a board game."""
-    if not name:
-        return False
-    lower = name.lower()
-    return any(kw in lower for kw in _NERDOM_BG_KEYWORDS)
-
-# Fallback HTML parser for Nerdom
-def parse_nerdom_html(content, game_query):
-    """Fallback HTML parser for Nerdom"""
-    products = []
-    # Pattern: card__product-name with link and title, then final__price
-    pattern = r'<div class="card__product-name">.*?<a href="(https://www\.nerdom\.gr/[^"]+)"[^>]*>([^<]+)</a>.*?<span class="final__price">([0-9,]+)€</span>'
-    matches = re.finditer(pattern, content, re.DOTALL | re.IGNORECASE)
-    for match in matches:
-        url = match.group(1)
-        name = _html.unescape(match.group(2).strip())
-        price_str = match.group(3).replace(',', '.')
-        if game_query.lower() not in name.lower():
-            continue
-        if not _is_nerdom_boardgame(name):
-            continue
-        # Check stock in surrounding context
-        context_start = max(0, match.start() - 500)
-        context_end = min(len(content), match.end() + 500)
-        context = content[context_start:context_end]
-        # Nerdom stock indicators
-        in_stock = (
-            'out of stock' not in context.lower() and
-            'εξαντλημένο' not in context.lower() and
-            'μη διαθέσιμο' not in context.lower()
-        )
-        products.append({
-            'name': name,
-            'price': float(price_str),
-            'is_in_stock': in_stock,
-            'url': url
-        })
-    return products
-
 # ── Ozon.gr direct Algolia search ────────────────────────────────
 
 # Greek name prefixes that indicate a board game / expansion on Ozon.gr.
@@ -4536,7 +4490,8 @@ _DIRECT_HTTP_HEADERS = {
 # so their game categories are read whole, kept for a day, and searched here.
 _CATALOG_MAX_AGE = 24 * 3600
 _CATALOG_RETRY_DELAY = 30 * 60
-_CATALOG_MAX_PAGES = 12
+_CATALOG_MAX_PAGES = 25
+_CATALOG_FIRECRAWL_ATTEMPTS = 3
 
 
 class _StoreCatalog:
@@ -4618,21 +4573,27 @@ class _StoreCatalog:
         return self._parse_page(response.text)
 
     def _fetch_with_firecrawl(self, url):
-        _firecrawl_limiter.acquire()
-        try:
-            # rawHtml, because html wraps the JSON in page markup. Without max_age
-            # Firecrawl may answer with a copy it saved earlier.
-            result = app.scrape(
-                url=url,
-                formats=["rawHtml"],
-                only_main_content=False,
-                timeout=60000,
-                max_age=0,
-            )
-        except Exception as exc:
-            raise DirectSearchError(
-                f"no response from the store (Firecrawl failed too: {type(exc).__name__})"
-            )
+        for attempt in range(1, _CATALOG_FIRECRAWL_ATTEMPTS + 1):
+            _firecrawl_limiter.acquire()
+            try:
+                # rawHtml, because html wraps the JSON in page markup. Without max_age
+                # Firecrawl may answer with a copy it saved earlier.
+                result = app.scrape(
+                    url=url,
+                    formats=["rawHtml"],
+                    only_main_content=False,
+                    timeout=60000,
+                    max_age=0,
+                )
+                break
+            except Exception as exc:
+                # A long list is more likely to run into the rate limit on its way.
+                if _is_rate_limit_error(str(exc)) and attempt < _CATALOG_FIRECRAWL_ATTEMPTS:
+                    _firecrawl_limiter.pause(_rate_limit_delay(str(exc)))
+                    continue
+                raise DirectSearchError(
+                    f"no response from the store (Firecrawl failed too: {type(exc).__name__})"
+                )
         parsed = self._parse_page(getattr(result, "raw_html", ""))
         if not parsed:
             raise DirectSearchError("the store's product list could not be read")
@@ -4796,6 +4757,43 @@ def sanitize_perfecttoys_name(raw_name):
     return re.sub(r'\s+(?:νεα )?(?:ελληνικη |αγγλικη )?εκδοση$|\s+refresh$', '', name)
 
 
+# Card decks, puzzles and loose dice listed among the games. Most are matched at the
+# start of the title, so games that include a puzzle or dice stay.
+_NERDOM_NOT_GAMES = re.compile(
+    r'^(?:τρ[αά]πουλα|π[αά]ζλ|ravensburger puzzle|ζ[αά]ρια σετ)\b'
+    r'|^(?!παιχνίδι\b).*\bplaying cards\b',
+    re.IGNORECASE,
+)
+
+
+def parse_nerdom_category(content):
+    """Return (product dicts, number of items) from a category page, or None if unreadable."""
+    # The page past the last one has the sort box but no products.
+    if 'id="sort-by"' not in (content or ""):
+        return None
+    cards = re.split(r'(?=<div class="i3-card__product )', content)[1:]
+    products = []
+    readable = 0
+    for card in cards:
+        name = re.search(r'\bdata-name="([^"]*)"', card)
+        price = re.search(r'\bdata-price="(\d+(?:\.\d+)?)"', card)
+        link = re.search(r'card__product-name">.*?<a href="(https://www\.nerdom\.gr/[^"]+)"', card, re.DOTALL)
+        if not (name and price and link):
+            continue
+        readable += 1
+        name = ' '.join(_html.unescape(name[1]).split())
+        if float(price[1]) <= 0 or _NERDOM_NOT_GAMES.search(name):
+            continue
+        products.append({
+            "name": name,
+            "price": float(price[1]),
+            # Products that can't be bought have no add-to-cart button.
+            "is_in_stock": "i3-button-cart" in card,
+            "url": _html.unescape(link[1]),
+        })
+    return (products, len(cards)) if readable or not cards else None
+
+
 STORE_CATALOGS = {
     "Cosmic Realms": _StoreCatalog(
         "Cosmic Realms",
@@ -4822,6 +4820,16 @@ STORE_CATALOGS = {
         None,
         parse_perfecttoys_html,
         perfecttoys_match_text,
+    ),
+    "Nerdom": _StoreCatalog(
+        "Nerdom",
+        # The default order changes by itself, which would skip or repeat products.
+        [
+            "https://www.nerdom.gr/el/epitrapezia-pazl/epitrapezia-paixnidia"
+            "?sort_by=price-ascending&page={page}"
+        ],
+        52,
+        parse_nerdom_category,
     ),
 }
 
@@ -4974,17 +4982,6 @@ def search_epitrapezio(game_query):
     )
 
 
-def search_nerdom(game_query):
-    """Search Nerdom over plain HTTP (&page=N pagination)."""
-    q = urllib.parse.quote_plus(game_query)
-    return _search_paged_html(
-        parse_nerdom_html, game_query,
-        lambda page: f"https://www.nerdom.gr/el/search?keyword={q}"
-                     + ("" if page == 1 else f"&page={page}"),
-        referer="https://www.nerdom.gr/",
-    )
-
-
 # CS-Cart category id for "Επιτραπέζια Παιχνίδια" (board games) on Fantasy Shop.
 # Scoping the search by this id is what keeps Funko Pops, card sleeves and
 # miniatures out of the results.
@@ -5049,11 +5046,11 @@ def search_fantasygate(game_query):
 #     all of them). Useful when a site changes its markup and the direct
 #     parser starts coming back empty.
 #
-# Nerdom and Meeple Planet are left out on purpose: both refuse direct requests
-# from Streamlit Cloud with HTTP 403 while answering other connections, so they
-# go through Firecrawl. GenX refuses Firecrawl as well, so it is read from its
+# Meeple Planet is left out on purpose: it refuses direct requests from Streamlit
+# Cloud with HTTP 403 while answering other connections, so it goes through
+# Firecrawl. Nerdom does the same, so its catalog is loaded through Firecrawl. GenX refuses Firecrawl as well, so it is read from its
 # Skroutz shop, whose prices can differ from its own site. Hobby Planet's site cannot
-# be reached from Streamlit Cloud or Firecrawl, so it is read the same way. search_nerdom,
+# be reached from Streamlit Cloud or Firecrawl, so it is read the same way.
 # search_meepleplanet and search_genx are kept for the day a store allows the
 # app in.
 DIRECT_SEARCH_FUNCS = {
