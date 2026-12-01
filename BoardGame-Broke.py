@@ -4849,6 +4849,51 @@ def sanitize_myfriendsgames_name(raw_name):
     return name
 
 
+# The store's own product types. Its board game and RPG categories are read, and
+# anything of another type in them (trading cards, dice, accessories) is left out.
+_ONEMOREGAME_TYPES = {"Επιτραπέζιο", "RPG βιβλίο", "Πακέτο προϊόντων"}
+_ONEMOREGAME_NOT_GAMES = re.compile(r'\bdm screen\b')
+
+
+def parse_onemoregame_html(content):
+    """Return (product dicts, number of items) from a listing page, or None if unreadable."""
+    embedded = re.search(r'\bdata-page="([^"]*)"', content or "")
+    if not embedded:
+        return None
+    try:
+        items = json.loads(_html.unescape(embedded[1]))["props"]["products"]["data"]
+        products = []
+        for item in items:
+            name = ' '.join(item["name"].split())
+            if item["type"] not in _ONEMOREGAME_TYPES:
+                continue
+            if _ONEMOREGAME_NOT_GAMES.search(match_text_without_accents(name)):
+                continue
+            price = item["price"]["amountMinor"] / 100
+            if price <= 0:
+                continue
+            products.append({
+                "name": name,
+                "price": price,
+                # "incoming" products are announced but can't be bought yet.
+                "is_in_stock": item["availability"]["status"] == "in_stock",
+                "url": urllib.parse.urljoin("https://onemoregame.gr/", item["href"]),
+            })
+        return products, len(items)
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
+def sanitize_onemoregame_name(raw_name):
+    """Strip reprint and language labels, for exact matching.
+
+    Example: 'Dixit (Νέα Έκδοση)' → 'dixit'.
+    """
+    name = match_text_without_accents(raw_name)
+    name = re.sub(r'\((?:(?:ελληνικη|αγγλικη|νεα) εκδοση|refresh|en|gr)\)|\srefresh$', ' ', name)
+    return ' '.join(name.split())
+
+
 STORE_CATALOGS = {
     "Cosmic Realms": _StoreCatalog(
         "Cosmic Realms",
@@ -4886,6 +4931,16 @@ STORE_CATALOGS = {
         ],
         100,
         parse_myfriendsgames_feed,
+        match_text_without_accents,
+    ),
+    "One More Game": _StoreCatalog(
+        "One More Game",
+        [
+            f"https://onemoregame.gr/el/category/{category}?page={{page}}"
+            for category in ("epitrapezia-paichnidia", "paichnidia-rolon-rpg")
+        ],
+        12,
+        parse_onemoregame_html,
         match_text_without_accents,
     ),
     "Nerdom": _StoreCatalog(
