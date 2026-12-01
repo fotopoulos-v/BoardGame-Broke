@@ -56,12 +56,17 @@ the request, its list comes through Firecrawl, once a day and again after a rest
 | My Friends Games | Everything except rentals and accessories | 1 per 100 products (3 on 1 December 2026) |
 | One More Game | Board games and role-playing games | 1 per 12 products (9 on 1 December 2026) |
 | Miniature Games | Board games and role-playing games | 2, and 1 per game found, as its lists don't show stock |
+| Playhouse | Board games, and role-playing adventures, rulebooks and starter sets | 1 per 100 products (7 on 1 December 2026) |
 | Nerdom | Board games | 1 per 52 products (14 on 1 December 2026), and it has always needed Firecrawl so far |
 
 If that fails too, the app waits 30 minutes before trying again. Roll 'n' Trade's
 categories are listed by number in `_ROLLNTRADE_CATEGORY_IDS`, so a new role-playing
 category has to be added there. Perfect Toys' are in `_PERFECTTOYS_CATEGORIES`, and toys
-left out of its list in `_PERFECTTOYS_NOT_GAMES`.
+left out of its list in `_PERFECTTOYS_NOT_GAMES`. Playhouse's are in
+`_PLAYHOUSE_CATEGORY_IDS`, with the toys and accessories left out below it.
+
+My Friends Games and Playhouse also take orders for games they don't have. Those are
+labelled `[Backorder]` and shown as out of stock.
 
 ### What the ❌ messages mean
 
