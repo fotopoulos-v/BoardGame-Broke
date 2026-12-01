@@ -55,6 +55,7 @@ the request, its list comes through Firecrawl, once a day and again after a rest
 | Perfect Toys | Five board game categories | 5 |
 | My Friends Games | Everything except rentals and accessories | 1 per 100 products (3 on 1 December 2026) |
 | One More Game | Board games and role-playing games | 1 per 12 products (9 on 1 December 2026) |
+| Miniature Games | Board games and role-playing games | 2, and 1 per game found, as its lists don't show stock |
 | Nerdom | Board games | 1 per 52 products (14 on 1 December 2026), and it has always needed Firecrawl so far |
 
 If that fails too, the app waits 30 minutes before trying again. Roll 'n' Trade's
