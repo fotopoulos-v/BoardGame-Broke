@@ -44,16 +44,23 @@ from their Skroutz shops. Ozon.gr's search needs a key
 that lasts a day. The app reads it from Ozon's site, through Firecrawl if Ozon
 refuses the request, which then costs one credit a day.
 
-Cosmic Realms, Roll 'n' Trade, Perfect Toys, Nerdom and My Friends Games are not searched.
-The app reads their board game and role-playing categories (Perfect Toys and Nerdom only
-have board games; My Friends Games is read whole, without its rentals and accessories),
-keeps them for a day, and searches those lists, so their prices and stock can be a day old. If a store refuses the request the list comes through
-Firecrawl, at about two credits a day for Cosmic Realms, one per 100 products for
-Roll 'n' Trade, five for Perfect Toys, three for My Friends Games and one per 52 products for Nerdom (14 on
-1 December 2026, and always through Firecrawl so far), or again after a restart. If that fails too, the app waits 30 minutes
-before trying again. Roll 'n' Trade's categories are listed by number in
-`_ROLLNTRADE_CATEGORY_IDS`, so a new role-playing category has to be added there. Perfect Toys' are in
-`_PERFECTTOYS_CATEGORIES`, and toys left out of its list in `_PERFECTTOYS_NOT_GAMES`.
+Some stores are not searched. The app reads their game categories, keeps them for a day,
+and searches those lists, so their prices and stock can be a day old. If a store refuses
+the request, its list comes through Firecrawl, once a day and again after a restart:
+
+| Store | What is read | Credits per load through Firecrawl |
+|---|---|---|
+| Cosmic Realms | Board games and role-playing games | About 2 |
+| Roll 'n' Trade | Board games and role-playing games | 1 per 100 products |
+| Perfect Toys | Five board game categories | 5 |
+| My Friends Games | Everything except rentals and accessories | 1 per 100 products (3 on 1 December 2026) |
+| One More Game | Board games and role-playing games | 1 per 12 products (9 on 1 December 2026) |
+| Nerdom | Board games | 1 per 52 products (14 on 1 December 2026), and it has always needed Firecrawl so far |
+
+If that fails too, the app waits 30 minutes before trying again. Roll 'n' Trade's
+categories are listed by number in `_ROLLNTRADE_CATEGORY_IDS`, so a new role-playing
+category has to be added there. Perfect Toys' are in `_PERFECTTOYS_CATEGORIES`, and toys
+left out of its list in `_PERFECTTOYS_NOT_GAMES`.
 
 ### What the ❌ messages mean
 
