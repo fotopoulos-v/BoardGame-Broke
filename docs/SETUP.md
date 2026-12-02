@@ -44,6 +44,24 @@ from their Skroutz shops. Ozon.gr's search needs a key
 that lasts a day. The app reads it from Ozon's site, through Firecrawl if Ozon
 refuses the request, which then costs one credit a day.
 
+No Label X is paused in `PAUSED_STORES` in `app.py`: on 3 December 2026 its Skroutz
+shop had no board games. Take it out of that set to bring the store back.
+
+Results from stores searched through Firecrawl are kept for 3 hours
+(`SEARCH_RESULT_TTL`) and shared by all visitors, so repeating a search in that time
+costs nothing. Capitals and extra spaces don't count as a different search. Failed
+searches are not kept, and a restart clears them.
+
+Skroutz refuses the app, so its shops always go through Firecrawl. Each one is searched
+a page at a time (one credit per search) until it has been searched, in the last 24
+hours, as many times as its whole board-game list has pages. Its list then loads in the
+background, and later searches use it for a day at no cost. When it expires, the shop
+goes back to searching page by page until it is busy enough again, so it uses whichever
+costs less as traffic changes. A restart clears the count. On 3 December 2026 the lists
+had these pages: Lex Hobby Store 18, Hobby Planet 8, GenX 4, SoHotTCG 3, Tech City 3,
+Game Theory 2, The Bunker 1 (`_SKROUTZ_LIST_PAGES`; each load updates the number).
+Lex Hobby Store's list takes about two minutes to load.
+
 Some stores are not searched. The app reads their game categories, keeps them for a day,
 and searches those lists, so their prices and stock can be a day old. If a store refuses
 the request, its list comes through Firecrawl, once a day and again after a restart:
