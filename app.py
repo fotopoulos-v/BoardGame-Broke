@@ -170,7 +170,7 @@ def build_store_link(item, section, position, click_context, source):
 
 
 # ── Store list (mirrors the search URLs used further down) ───────────────────
-STORE_LIST = [
+_ALL_STORES = [
     {"name": "Ozon.gr",          "url": "https://www.ozon.gr"},
     {"name": "Meeple On Board",  "url": "https://meepleonboard.gr"},
     {"name": "The Game Rules",   "url": "https://www.thegamerules.com"},
@@ -209,6 +209,11 @@ STORE_LIST = [
     {"name": "Miniature Games",  "url": "https://www.miniaturegames.gr/Board-Games"},
     {"name": "Playhouse",        "url": "https://playhousegames.eu/product-category/board-games/"}
     ]
+
+# Stores left out of the app for now, with their code kept. No Label X had no board
+# games on Skroutz on 3 December 2026, so each search spent a credit on nothing.
+PAUSED_STORES = {"No Label X"}
+STORE_LIST = [s for s in _ALL_STORES if s["name"] not in PAUSED_STORES]
 
 
 # Block for hiding Error messages in the UI
@@ -1297,8 +1302,7 @@ if run_search and current_query:
                         p_url   = getattr(p, "url", "")
                     if not p_url or p_url in seen_urls:
                         continue
-                    catalog     = _m.STORE_CATALOGS.get(sname)
-                    match_text  = catalog.match_text if catalog else _m.normalize_for_match
+                    match_text  = _m.store_match_text(sname)
                     query_norm  = match_text(target_query)
                     query_words = query_norm.split() if query_norm else []
                     name_norm   = _m.eFantasy_match_text(p_name) if sname == "eFantasy" else match_text(p_name)
@@ -1395,6 +1399,42 @@ if run_search and current_query:
                     return store["name"], [], eff_query, _m.UNREADABLE_STORE_ERROR
                 return store["name"], raw or [], eff_query, None
 
+            def _direct_search(store, direct_call):
+                """Search *store* with *direct_call(query)*, retrying punctuation variants."""
+                raw = direct_call(game_query)
+                eff_query = game_query
+
+                # Apostrophe fallback (re-fetch with variant query)
+                if not raw and any(ch in game_query for ch in _m.APOSTROPHE_VARIANTS):
+                    for ap_char in _m.APOSTROPHE_VARIANTS:
+                        mq = game_query
+                        for ap2 in _m.APOSTROPHE_VARIANTS:
+                            mq = mq.replace(ap2, ap_char)
+                        if mq == game_query:
+                            continue
+                        raw = direct_call(mq)
+                        if raw:
+                            eff_query = mq
+                            break
+
+                # Colon fallback (re-fetch)
+                if not raw and ":" in game_query:
+                    qc = game_query.replace(":", "").strip()
+                    if qc and qc != game_query:
+                        raw = direct_call(qc)
+                        if raw:
+                            eff_query = qc
+
+                # Dash fallback (re-fetch)
+                if not raw and any(ch in game_query for ch in _m.DASH_VARIANTS):
+                    qd = _m.strip_dash_variants(game_query)
+                    if qd and qd != game_query:
+                        raw = direct_call(qd)
+                        if raw:
+                            eff_query = qd
+
+                return _checked_result(store, raw, eff_query, direct_call)
+
             # ── worker: all I/O + parsing for one store, returns isolated results ─
             def _store_worker(store, sem):
                 sname = store["name"]
@@ -1404,106 +1444,90 @@ if run_search and current_query:
                 direct_call = _m.get_direct_search_func(sname)
                 try:
                     if direct_call is not None:
-                        # --- Direct HTTP path ---
-                        raw = direct_call(game_query)
-                        eff_query = game_query
+                        return _direct_search(store, direct_call)
 
-                        # Apostrophe fallback (re-fetch with variant query)
-                        if not raw and any(ch in game_query for ch in _m.APOSTROPHE_VARIANTS):
-                            for ap_char in _m.APOSTROPHE_VARIANTS:
-                                mq = game_query
-                                for ap2 in _m.APOSTROPHE_VARIANTS:
-                                    mq = mq.replace(ap2, ap_char)
-                                if mq == game_query:
-                                    continue
-                                raw = direct_call(mq)
-                                if raw:
-                                    eff_query = mq
-                                    break
-
-                        # Colon fallback (re-fetch)
-                        if not raw and ":" in game_query:
-                            qc = game_query.replace(":", "").strip()
-                            if qc and qc != game_query:
-                                raw = direct_call(qc)
-                                if raw:
-                                    eff_query = qc
-
-                        # Dash fallback (re-fetch)
-                        if not raw and any(ch in game_query for ch in _m.DASH_VARIANTS):
-                            qd = _m.strip_dash_variants(game_query)
-                            if qd and qd != game_query:
-                                raw = direct_call(qd)
-                                if raw:
-                                    eff_query = qd
-
-                        return _checked_result(store, raw, eff_query, direct_call)
-
+                    # --- Firecrawl path ---
+                    saved = _m.saved_search_result(sname, game_query)
+                    if saved is not None:
+                        products, found_with = saved
+                        return sname, products, found_with, None
+                    # A Skroutz shop's list, once it costs less than searching Skroutz.
+                    list_search = _m.skroutz_list_search(sname)
+                    if list_search is not None:
+                        result = _direct_search(store, list_search)
                     else:
-                        # --- Firecrawl path ---
-                        read_products = lambda query: _firecrawl_store_products(store, query, sem)
-                        content, error = _scrape_content(store, store["url"], sem)
-                        if error:
-                            return sname, [], game_query, error
-
-                        if not content:
-                            return _checked_result(store, [], game_query, read_products)
-
-                        if sname in _m.SKROUTZ_STORES:
-                            content = _with_more_skroutz_pages(store, content, sem)
-
-                        raw = _parse_content(sname, content, game_query)
-                        eff_query = game_query
-
-                        # Apostrophe fallback (reparse same fetched content)
-                        if not raw and any(ch in game_query for ch in _m.APOSTROPHE_VARIANTS):
-                            for ap_char in _m.APOSTROPHE_VARIANTS:
-                                mq = game_query
-                                for ap2 in _m.APOSTROPHE_VARIANTS:
-                                    mq = mq.replace(ap2, ap_char)
-                                if mq == game_query:
-                                    continue
-                                raw = _parse_content(sname, content, mq)
-                                if raw:
-                                    eff_query = mq
-                                    break
-
-                        # Colon fallback (reparse)
-                        if not raw and ":" in game_query:
-                            qc = game_query.replace(":", "").strip()
-                            if qc and qc != game_query:
-                                raw = _parse_content(sname, content, qc)
-                                if raw:
-                                    eff_query = qc
-
-                        # Dash fallback (reparse; The Game Rules always re-fetches)
-                        if not raw and any(ch in game_query for ch in _m.DASH_VARIANTS):
-                            qd = _m.strip_dash_variants(game_query)
-                            if qd and qd != game_query:
-                                retry_content = content
-                                if sname == "The Game Rules":
-                                    retry_url = (
-                                        "https://www.thegamerules.com/index.php?route=product/search"
-                                        f"&search={_urlparse.quote_plus(qd)}&description=true"
-                                    )
-                                    with sem:
-                                        rr, re = _m.scrape_with_retry(
-                                            _m.app, retry_url, sname,
-                                            max_retries=1, use_html_fallback=True,
-                                        )
-                                    if not re and rr:
-                                        rh = rr.html     if hasattr(rr, "html")     and rr.html     else ""
-                                        rm = rr.markdown if hasattr(rr, "markdown") and rr.markdown else ""
-                                        if rh or rm:
-                                            retry_content = rh + rm
-                                raw = _parse_content(sname, retry_content, qd)
-                                if raw:
-                                    eff_query = qd
-
-                        return _checked_result(store, raw, eff_query, read_products)
+                        result = _firecrawl_search(store, sem)
+                    _, products, found_with, error = result
+                    if error is None:
+                        _m.save_search_result(sname, game_query, products, found_with)
+                    return sname, products, found_with, error
 
                 except Exception as exc:
                     return sname, [], game_query, str(exc)
+
+            def _firecrawl_search(store, sem):
+                """Search *store* through Firecrawl: (name, products, query used, error)."""
+                sname = store["name"]
+                read_products = lambda query: _firecrawl_store_products(store, query, sem)
+                content, error = _scrape_content(store, store["url"], sem)
+                if error:
+                    return sname, [], game_query, error
+
+                if not content:
+                    return _checked_result(store, [], game_query, read_products)
+
+                if sname in _m.SKROUTZ_STORES:
+                    content = _with_more_skroutz_pages(store, content, sem)
+
+                raw = _parse_content(sname, content, game_query)
+                eff_query = game_query
+
+                # Apostrophe fallback (reparse same fetched content)
+                if not raw and any(ch in game_query for ch in _m.APOSTROPHE_VARIANTS):
+                    for ap_char in _m.APOSTROPHE_VARIANTS:
+                        mq = game_query
+                        for ap2 in _m.APOSTROPHE_VARIANTS:
+                            mq = mq.replace(ap2, ap_char)
+                        if mq == game_query:
+                            continue
+                        raw = _parse_content(sname, content, mq)
+                        if raw:
+                            eff_query = mq
+                            break
+
+                # Colon fallback (reparse)
+                if not raw and ":" in game_query:
+                    qc = game_query.replace(":", "").strip()
+                    if qc and qc != game_query:
+                        raw = _parse_content(sname, content, qc)
+                        if raw:
+                            eff_query = qc
+
+                # Dash fallback (reparse; The Game Rules always re-fetches)
+                if not raw and any(ch in game_query for ch in _m.DASH_VARIANTS):
+                    qd = _m.strip_dash_variants(game_query)
+                    if qd and qd != game_query:
+                        retry_content = content
+                        if sname == "The Game Rules":
+                            retry_url = (
+                                "https://www.thegamerules.com/index.php?route=product/search"
+                                f"&search={_urlparse.quote_plus(qd)}&description=true"
+                            )
+                            with sem:
+                                rr, re = _m.scrape_with_retry(
+                                    _m.app, retry_url, sname,
+                                    max_retries=1, use_html_fallback=True,
+                                )
+                            if not re and rr:
+                                rh = rr.html     if hasattr(rr, "html")     and rr.html     else ""
+                                rm = rr.markdown if hasattr(rr, "markdown") and rr.markdown else ""
+                                if rh or rm:
+                                    retry_content = rh + rm
+                        raw = _parse_content(sname, retry_content, qd)
+                        if raw:
+                            eff_query = qd
+
+                return _checked_result(store, raw, eff_query, read_products)
 
             # ── Show all active stores as "searching…" upfront ────────────────────
             for store in stores:

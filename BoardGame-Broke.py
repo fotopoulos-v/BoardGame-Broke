@@ -2923,6 +2923,25 @@ def skroutz_next_page_url(content):
     return _html.unescape(match.group(1)) if match else None
 
 
+def skroutz_match_text(text):
+    """Prepare a Skroutz title or a search for comparison.
+
+    The age rating and what follows it ("12+ Ετών (EN) Publisher") are dropped, as
+    Skroutz's own search ignores them, and so are accents.
+    """
+    return match_text_without_accents(sanitize_nolabelx_name(text))
+
+
+def parse_skroutz_list_page(content):
+    """Return (products, number of cards, last page?) for a page of a Skroutz shop's
+    whole list, or None if it is not a Skroutz shop page."""
+    if not content or 'skroutz' not in content.lower():
+        return None
+    card_count = len(re.findall(r'<li\b[^>]*\bdata-skuid="\d+"', content, re.IGNORECASE))
+    is_last = skroutz_next_page_url(content) is None
+    return parse_skroutz_shop_html(content, ""), card_count, is_last
+
+
 # Fallback HTML parser for Mystery Bay (Wix store with JSON warmup data)
 def parse_mysterybay_html(content, game_query):
     """Parser for Mystery Bay (Wix store - uses markdown content)"""
@@ -4518,18 +4537,22 @@ class _StoreCatalog:
     """A store's game list, read from its product feeds and shared by all visitors."""
 
     def __init__(self, store_name, feed_urls, page_size, parse_page,
-                 match_text=normalize_for_match, parse_stock=None):
+                 match_text=normalize_for_match, parse_stock=None, ask_store=True):
         """*feed_urls* take a page number in place of {page}; *page_size* is None when
         each one holds everything. *parse_page(content)* returns (product dicts, number
-        of items on the page), or None if unreadable. *match_text* prepares titles and
-        searches for comparison. *parse_stock(content)* is for stores whose lists don't
-        show stock: it reads a product page and returns True, False, or None if unreadable."""
+        of items on the page), or None if unreadable. It can add a third value, True on
+        the last page, for stores whose last page can be full. *match_text* prepares
+        titles and searches for comparison. *parse_stock(content)* is for stores whose
+        lists don't show stock: it reads a product page and returns True, False, or None
+        if unreadable. *ask_store* is False for stores that always refuse the app, so
+        their pages go straight to Firecrawl."""
         self.store_name = store_name
         self._feed_urls = feed_urls
         self._page_size = page_size
         self._parse_page = parse_page
         self.match_text = match_text
         self._parse_stock = parse_stock
+        self._ask_store = ask_store
         self._lock = threading.Lock()
         # Separate from _lock, so reading stock doesn't hold up other searches' lists.
         self._stock_lock = threading.Lock()
@@ -4576,6 +4599,38 @@ class _StoreCatalog:
                         self._stock[url] = (time.time(), in_stock)
                 product["is_in_stock"] = bool(in_stock)
 
+    def is_loaded(self):
+        """Return True when the whole list is saved and fresh, so searching it is free.
+
+        A list that is loading counts as not ready, so this never waits for the load.
+        """
+        if not self._lock.acquire(blocking=False):
+            return False
+        try:
+            now = time.time()
+            for feed_url in self._feed_urls:
+                for number in range(1, _CATALOG_MAX_PAGES + 1):
+                    page = self._pages.get(feed_url.format(page=number))
+                    if page is None or now - page[0] >= _CATALOG_MAX_AGE:
+                        return False
+                    if self._is_last_page(page):
+                        break
+            return True
+        finally:
+            self._lock.release()
+
+    def load(self):
+        """Read the list now, unless it is saved. Return how many pages it has."""
+        self._products()
+        with self._lock:
+            return len(self._pages)
+
+    def _is_last_page(self, page):
+        _, _, item_count, *last = page
+        if last:
+            return last[0]
+        return self._page_size is None or item_count < self._page_size
+
     def _products(self):
         with self._lock:
             now = time.time()
@@ -4595,7 +4650,7 @@ class _StoreCatalog:
 
     def _load(self):
         by_url = {}
-        ask_store = not _is_forced_firecrawl(self.store_name)
+        ask_store = self._ask_store and not _is_forced_firecrawl(self.store_name)
         for feed_url in self._feed_urls:
             for number in range(1, _CATALOG_MAX_PAGES + 1):
                 url = feed_url.format(page=number)
@@ -4607,9 +4662,8 @@ class _StoreCatalog:
                     if number == 1 and not parsed[1]:
                         raise DirectSearchError("the store's product list is empty")
                     self._pages[url] = (time.time(), *parsed)
-                _, products, item_count = self._pages[url]
-                by_url.update((p["url"], p) for p in products)
-                if self._page_size is None or item_count < self._page_size:
+                by_url.update((p["url"], p) for p in self._pages[url][1])
+                if self._is_last_page(self._pages[url]):
                     break
         return list(by_url.values())
 
@@ -5144,6 +5198,111 @@ STORE_CATALOGS = {
 }
 
 
+# ── Skroutz shops ────────────────────────────────────────────────────────────
+# Skroutz refuses the app, so every page of it costs a Firecrawl credit. A shop is
+# searched one page per search until it has been searched, in the last 24 hours, as
+# many times as its whole list has pages. From then on its list is read once a day
+# and searched here, which costs less. The list loads in the background, while the
+# searches go on as before.
+_SKROUTZ_PAGE_SIZE = 48
+_SKROUTZ_SHOP_PATHS = {
+    "No Label X": "7101/No-Label-X",
+    "SoHotTCG": "27427/SoHotTCG",
+    "Tech City": "23412/Tech-City",
+    "Game Theory": "23636/Game-Theory",
+    "Lex Hobby Store": "29102/Lex-Hobby-Store",
+    "GenX": "27812/GenX-Gaming-Store",
+    "The Bunker": "20233/The-Bunker",
+    "Hobby Planet": "22418/Hobbyplanet",
+}
+# Pages in each list on 3 December 2026. Each load replaces the number with the real one.
+_SKROUTZ_LIST_PAGES = {
+    "No Label X": 1,
+    "SoHotTCG": 3,
+    "Tech City": 3,
+    "Game Theory": 2,
+    "Lex Hobby Store": 18,
+    "GenX": 4,
+    "The Bunker": 1,
+    "Hobby Planet": 8,
+}
+
+
+class _SkroutzShop:
+    """A Skroutz shop that switches to its whole list once that costs less."""
+
+    def __init__(self, store_name, shop_path, list_pages):
+        self.catalog = _StoreCatalog(
+            store_name,
+            [
+                f"https://www.skroutz.gr/c/259/epitrapezia/shop/{shop_path}.html"
+                # Sorted by price, so products don't move between pages while they load.
+                "?order_by=pricevat&order_dir=asc&page={page}"
+            ],
+            _SKROUTZ_PAGE_SIZE,
+            parse_skroutz_list_page,
+            skroutz_match_text,
+            ask_store=False,
+        )
+        self._list_pages = list_pages
+        self._searches = deque()
+        self._loading = False
+        self._lock = threading.Lock()
+
+    def list_search(self):
+        """Count a search, and return the list's search function if the list is ready.
+
+        Returns None when the search should go to Skroutz. The list starts loading in
+        the background once it costs less than searching page by page.
+        """
+        now = time.time()
+        with self._lock:
+            self._searches.append(now)
+            while self._searches[0] < now - _CATALOG_MAX_AGE:
+                self._searches.popleft()
+            if self.catalog.is_loaded():
+                return self.catalog.search
+            start = not self._loading and len(self._searches) >= self._list_pages
+            if start:
+                self._loading = True
+        if start:
+            threading.Thread(
+                target=self._load, name=f"skroutz-list-{self.catalog.store_name}", daemon=True
+            ).start()
+        return None
+
+    def _load(self):
+        try:
+            self._list_pages = max(1, self.catalog.load())
+        except DirectSearchError:
+            # The list waits 30 minutes before trying again; searches go on meanwhile.
+            pass
+        finally:
+            with self._lock:
+                self._loading = False
+
+
+SKROUTZ_SHOPS = {
+    name: _SkroutzShop(name, path, _SKROUTZ_LIST_PAGES[name])
+    for name, path in _SKROUTZ_SHOP_PATHS.items()
+}
+
+
+def skroutz_list_search(store_name):
+    """For a Skroutz shop, count the search and return its list's search function
+    when the list is ready. Return None to search Skroutz page by page."""
+    shop = SKROUTZ_SHOPS.get(store_name)
+    return shop.list_search() if shop else None
+
+
+def store_match_text(store_name):
+    """Return the function that prepares *store_name*'s titles for comparison."""
+    catalog = STORE_CATALOGS.get(store_name)
+    if catalog is None and store_name in SKROUTZ_SHOPS:
+        catalog = SKROUTZ_SHOPS[store_name].catalog
+    return catalog.match_text if catalog else normalize_for_match
+
+
 def _search_paged_html(parser, game_query, page_url, referer=None, max_pages=4):
     """Fetch successive search-result pages over plain HTTP and parse each one.
 
@@ -5458,3 +5617,43 @@ def store_is_readable(store_name, read_products):
     with _store_checks_lock:
         _store_checks[store_name] = {"checked_at": now, "readable": readable}
     return readable
+
+
+# ── Saved search results ─────────────────────────────────────────────────────
+# Each search of a store read through Firecrawl costs credits, so its results are
+# kept for a few hours and shared by every visitor. The same search within that
+# time is answered from here. Failed searches are not kept.
+SEARCH_RESULT_TTL = 3 * 3600
+_SEARCH_RESULT_MAX_ENTRIES = 2000
+
+_search_results = {}
+_search_results_lock = threading.Lock()
+
+
+def _search_result_key(store_name, query):
+    return store_name, " ".join(query.lower().split())
+
+
+def saved_search_result(store_name, query):
+    """Return (products, query that found them) saved for this search, or None."""
+    key = _search_result_key(store_name, query)
+    with _search_results_lock:
+        entry = _search_results.get(key)
+        if entry is None:
+            return None
+        saved_at, products, found_with = entry
+        if time.time() - saved_at > SEARCH_RESULT_TTL:
+            del _search_results[key]
+            return None
+        return list(products), found_with
+
+
+def save_search_result(store_name, query, products, found_with):
+    """Keep a successful search's products for SEARCH_RESULT_TTL seconds."""
+    key = _search_result_key(store_name, query)
+    with _search_results_lock:
+        _search_results.pop(key, None)
+        while len(_search_results) >= _SEARCH_RESULT_MAX_ENTRIES:
+            # Oldest first: entries are re-inserted whenever they are saved.
+            del _search_results[next(iter(_search_results))]
+        _search_results[key] = (time.time(), list(products), found_with)
