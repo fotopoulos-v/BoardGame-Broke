@@ -207,7 +207,8 @@ _ALL_STORES = [
     {"name": "My Friends Games", "url": "https://myfriendsgames.com/"},
     {"name": "One More Game",    "url": "https://onemoregame.gr/el/category/epitrapezia-paichnidia"},
     {"name": "Miniature Games",  "url": "https://www.miniaturegames.gr/Board-Games"},
-    {"name": "Playhouse",        "url": "https://playhousegames.eu/product-category/board-games/"}
+    {"name": "Playhouse",        "url": "https://playhousegames.eu/product-category/board-games/"},
+    {"name": "SD Boardgames",    "url": "https://www.sdboardgames.com/"}
     ]
 
 # Stores left out of the app for now, with their code kept. No Label X had no board
@@ -1237,7 +1238,8 @@ if run_search and current_query:
                 {"name": "My Friends Games", "url": "https://myfriendsgames.com/"},
                 {"name": "One More Game",    "url": "https://onemoregame.gr/el/category/epitrapezia-paichnidia"},
                 {"name": "Miniature Games",  "url": "https://www.miniaturegames.gr/Board-Games"},
-                {"name": "Playhouse",        "url": "https://playhousegames.eu/product-category/board-games/"}
+                {"name": "Playhouse",        "url": "https://playhousegames.eu/product-category/board-games/"},
+                {"name": "SD Boardgames",    "url": f"https://www.sdboardgames.com/search?q={encoded_query}"}
             ]
             stores = [s for s in all_stores if s["name"] in active_store_names]
 
@@ -1335,6 +1337,10 @@ if run_search and current_query:
                     elif sname == "Playhouse":
                         comparison_name = _m.sanitize_playhouse_name(p_name)
                         exact_target    = _m.sanitize_playhouse_name(target_query)
+                    elif sname == "SD Boardgames":
+                        # Used and damaged copies come back as None, so never as exact.
+                        comparison_name = _m.sanitize_sdboardgames_name(p_name)
+                        exact_target    = _m.sanitize_sdboardgames_name(target_query)
                     elif sname in _m.SKROUTZ_STORES:
                         comparison_name = _m.normalize_for_match(
                             _m.sanitize_nolabelx_name(p_name) if sname != "Lex Hobby Store"

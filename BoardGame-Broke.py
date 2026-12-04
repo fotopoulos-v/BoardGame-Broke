@@ -4537,7 +4537,8 @@ class _StoreCatalog:
     """A store's game list, read from its product feeds and shared by all visitors."""
 
     def __init__(self, store_name, feed_urls, page_size, parse_page,
-                 match_text=normalize_for_match, parse_stock=None, ask_store=True):
+                 match_text=normalize_for_match, parse_stock=None, ask_store=True,
+                 allow_empty=False):
         """*feed_urls* take a page number in place of {page}; *page_size* is None when
         each one holds everything. *parse_page(content)* returns (product dicts, number
         of items on the page), or None if unreadable. It can add a third value, True on
@@ -4545,7 +4546,8 @@ class _StoreCatalog:
         titles and searches for comparison. *parse_stock(content)* is for stores whose
         lists don't show stock: it reads a product page and returns True, False, or None
         if unreadable. *ask_store* is False for stores that always refuse the app, so
-        their pages go straight to Firecrawl."""
+        their pages go straight to Firecrawl. *allow_empty* is True for lists that can
+        rightly be empty, which otherwise count as unreadable."""
         self.store_name = store_name
         self._feed_urls = feed_urls
         self._page_size = page_size
@@ -4553,6 +4555,7 @@ class _StoreCatalog:
         self.match_text = match_text
         self._parse_stock = parse_stock
         self._ask_store = ask_store
+        self._allow_empty = allow_empty
         self._lock = threading.Lock()
         # Separate from _lock, so reading stock doesn't hold up other searches' lists.
         self._stock_lock = threading.Lock()
@@ -4659,7 +4662,7 @@ class _StoreCatalog:
                     # A store that refuses one page is not asked for the others.
                     ask_store = bool(parsed)
                     parsed = parsed or self._fetch_with_firecrawl(url)
-                    if number == 1 and not parsed[1]:
+                    if number == 1 and not parsed[1] and not self._allow_empty:
                         raise DirectSearchError("the store's product list is empty")
                     self._pages[url] = (time.time(), *parsed)
                 by_url.update((p["url"], p) for p in self._pages[url][1])
@@ -5297,10 +5300,174 @@ def skroutz_list_search(store_name):
 
 def store_match_text(store_name):
     """Return the function that prepares *store_name*'s titles for comparison."""
+    if store_name in _STORE_MATCH_TEXT:
+        return _STORE_MATCH_TEXT[store_name]
     catalog = STORE_CATALOGS.get(store_name)
     if catalog is None and store_name in SKROUTZ_SHOPS:
         catalog = SKROUTZ_SHOPS[store_name].catalog
     return catalog.match_text if catalog else normalize_for_match
+
+
+# ── SD Boardgames ────────────────────────────────────────────────────────────
+# A wargame store that limits repeated requests hard: a few in a row were refused
+# for an hour, and more brought a check page. So each search is a single request to
+# its quick search, which returns at most 10 products. Requests are spaced out, and
+# a refused one is not repeated: the store is left alone for a while and searched
+# through Firecrawl instead.
+_SDB_SEARCH_URL = (
+    "https://www.sdboardgames.com/search/suggest.json"
+    "?q={query}&resources[type]=product&resources[limit]=10"
+)
+_SDB_PRODUCT_URL = "https://www.sdboardgames.com/products/{handle}"
+_SDB_REQUEST_GAP = 2
+_SDB_REFUSAL_PAUSE = 30 * 60
+_SDB_PREORDER_LABEL = "[Pre-order] "
+_SDB_USED_LABEL = "[Used] "
+_SDB_DAMAGED_LABEL = "[Damaged] "
+_sdb_lock = threading.Lock()
+_sdb_state = {"last_request": 0.0, "refused_until": 0.0}
+
+
+def parse_sdboardgames_section(content):
+    """Return (product dicts, number of items) from a section's Shopify feed, or None."""
+    try:
+        items = json.loads(content or "")["products"]
+        products = [
+            {"name": item["title"], "url": _SDB_PRODUCT_URL.format(handle=item["handle"])}
+            for item in items
+        ]
+        return products, len(items)
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
+# Most second-hand copies have nothing in their title that says so, and games that
+# are announced but not out yet may have no pre-order tag, so these two sections are
+# read once a day to recognise them. The store limits reading its lists, so they come
+# through Firecrawl, one credit each.
+_SDB_SECTIONS = {
+    section: _StoreCatalog(
+        "SD Boardgames",
+        [f"https://www.sdboardgames.com/collections/{section}/products.json?limit=250&page={{page}}"],
+        250,
+        parse_sdboardgames_section,
+        ask_store=False,
+        allow_empty=True,
+    )
+    for section in ("secondhand-games", "coming-soon")
+}
+
+
+def _sdb_section_urls(section):
+    """Return the product URLs in *section*, or an empty set if it can't be read now."""
+    try:
+        return {p["url"] for p in _SDB_SECTIONS[section]._products()}
+    except DirectSearchError:
+        # The titles' own markers still label most of them.
+        return set()
+
+
+def parse_sdboardgames_search(content):
+    """Return the quick search's products as the store sends them, or None if unreadable."""
+    try:
+        items = json.loads(content or "")["resources"]["results"]["products"]
+    except (ValueError, KeyError, TypeError):
+        return None
+    return items if isinstance(items, list) else None
+
+
+def _sdb_fetch(url):
+    """Return the quick search's products, from the store or through Firecrawl."""
+    import requests as _requests
+    with _sdb_lock:
+        now = time.time()
+        if now >= _sdb_state["refused_until"] and not _is_forced_firecrawl("SD Boardgames"):
+            time.sleep(max(0.0, _sdb_state["last_request"] + _SDB_REQUEST_GAP - now))
+            _sdb_state["last_request"] = time.time()
+            try:
+                response = _requests.get(url, timeout=15, headers=_DIRECT_HTTP_HEADERS)
+                items = parse_sdboardgames_search(response.text) if response.status_code == 200 else None
+            except Exception:
+                items = None
+            if items is not None:
+                return items
+            # Refused, or a check page: asking again would only make the block last longer.
+            _sdb_state["refused_until"] = time.time() + _SDB_REFUSAL_PAUSE
+    _firecrawl_limiter.acquire()
+    try:
+        result = app.scrape(url=url, formats=["rawHtml"], only_main_content=False,
+                            timeout=60000, max_age=0)
+    except Exception as exc:
+        raise DirectSearchError(
+            f"no response from the store (Firecrawl failed too: {type(exc).__name__})"
+        )
+    items = parse_sdboardgames_search(getattr(result, "raw_html", ""))
+    if items is None:
+        raise DirectSearchError("the store's search could not be read")
+    return items
+
+
+def _sdb_product(item, used_urls, coming_urls):
+    """Return the product dict of a quick-search item, or None if it has no price."""
+    try:
+        name = ' '.join(_html.unescape(item["title"]).split())
+        price = float(item["price"])
+        url = _SDB_PRODUCT_URL.format(handle=item["handle"])
+        tags = item.get("tags") or []
+        available = bool(item["available"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if price <= 0:
+        return None
+    if re.search(r'\(damaged\)', name, re.IGNORECASE):
+        label = _SDB_DAMAGED_LABEL
+    elif url in used_urls or re.search(r'\(sh\)', name, re.IGNORECASE):
+        label = _SDB_USED_LABEL
+    elif "Pre-Orders" in tags or url in coming_urls:
+        label = _SDB_PREORDER_LABEL
+    else:
+        label = ""
+    if label:
+        # The label says it, so the title's own marker is left out.
+        name = re.sub(r'\s*\((?:damaged|sh)\)', '', name, flags=re.IGNORECASE) or name
+    return {
+        "name": label + name,
+        "price": price,
+        # The store counts pre-orders as available, but it doesn't have them yet.
+        "is_in_stock": available and label != _SDB_PREORDER_LABEL,
+        "url": url,
+    }
+
+
+def search_sdboardgames(game_query):
+    """Search SD Boardgames with one request, its results kept like Firecrawl stores'."""
+    saved = saved_search_result("SD Boardgames", game_query)
+    if saved is not None:
+        return saved[0]
+    items = _sdb_fetch(_SDB_SEARCH_URL.format(query=urllib.parse.quote_plus(game_query)))
+    used_urls = _sdb_section_urls("secondhand-games") if items else set()
+    coming_urls = _sdb_section_urls("coming-soon") if items else set()
+    products = [p for p in (_sdb_product(i, used_urls, coming_urls) for i in items) if p]
+    save_search_result("SD Boardgames", game_query, products, game_query)
+    return list(products)
+
+
+def sanitize_sdboardgames_name(raw_name):
+    """Return the title for exact matching, or None for used and damaged copies,
+    which never count as the game itself.
+
+    Example: '[Pre-order] Wilderness War (2001)' → 'wilderness war'.
+    """
+    name = raw_name or ""
+    if name.startswith((_SDB_USED_LABEL, _SDB_DAMAGED_LABEL)):
+        return None
+    name = match_text_without_accents(name.removeprefix(_SDB_PREORDER_LABEL))
+    return ' '.join(re.sub(r'\((?:19|20)\d\d\)', ' ', name).split())
+
+
+# Stores whose titles need more than normalize_for_match to compare. SD Boardgames
+# sells French games, whose accents searches usually leave out.
+_STORE_MATCH_TEXT = {"SD Boardgames": match_text_without_accents}
 
 
 def _search_paged_html(parser, game_query, page_url, referer=None, max_pages=4):
@@ -5540,6 +5707,7 @@ DIRECT_SEARCH_FUNCS = {
     "epitrapez.io": search_epitrapezio,
     "Avalon Games": search_avalongames,
     "Fantasy Gate": search_fantasygate,
+    "SD Boardgames": search_sdboardgames,
     **{name: catalog.search for name, catalog in STORE_CATALOGS.items()},
 }
 
@@ -5580,6 +5748,8 @@ def get_direct_search_func(store_name):
 # nearly every store carries. If those find nothing too, its pages are unreadable.
 STORE_CHECK_QUERIES = ("catan", "codenames", "dungeons", "pokemon", "dixit", "wingspan")
 STORE_CHECK_INTERVAL = 3 * 24 * 3600
+# Stores that don't sell the games above. SD Boardgames sells wargames.
+STORE_CHECK_QUERIES_BY_STORE = {"SD Boardgames": ("war", "battle", "napoleon")}
 UNREADABLE_STORE_ERROR = "results could not be read (the store's pages may have changed)"
 
 _store_checks = {}
@@ -5608,7 +5778,8 @@ def store_is_readable(store_name, read_products):
         _store_checks[store_name] = {"checked_at": now, "readable": last["readable"]}
 
     try:
-        readable = any(read_products(query) for query in STORE_CHECK_QUERIES)
+        queries = STORE_CHECK_QUERIES_BY_STORE.get(store_name, STORE_CHECK_QUERIES)
+        readable = any(read_products(query) for query in queries)
     except Exception:
         with _store_checks_lock:
             _store_checks[store_name] = last
