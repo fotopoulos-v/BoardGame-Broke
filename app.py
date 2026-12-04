@@ -213,7 +213,8 @@ _ALL_STORES = [
 
 # Stores left out of the app for now, with their code kept. No Label X had no board
 # games on Skroutz on 3 December 2026, so each search spent a credit on nothing.
-PAUSED_STORES = {"No Label X"}
+# VP shop's whole site answered 503 to everyone on 4 December 2026.
+PAUSED_STORES = {"No Label X", "VP shop"}
 STORE_LIST = [s for s in _ALL_STORES if s["name"] not in PAUSED_STORES]
 
 
