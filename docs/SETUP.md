@@ -86,6 +86,22 @@ left out of its list in `_PERFECTTOYS_NOT_GAMES`. Playhouse's are in
 My Friends Games and Playhouse also take orders for games they don't have. Those are
 labelled `[Backorder]` and shown as out of stock.
 
+SD Boardgames limits repeated requests hard, so each search is one request to its quick
+search, which returns at most 10 products. If the store refuses, the app leaves it alone
+for 30 minutes (`_SDB_REFUSAL_PAUSE`) and searches it through Firecrawl, one credit per
+search. Its results are kept like those of the Firecrawl stores. It labels its products:
+
+| Label | How it is recognised | Shown as |
+|---|---|---|
+| `[Pre-order]` | The `Pre-Orders` tag, or the Coming Soon section | Out of stock |
+| `[Used]` | The Secondhand section, or "(SH)" in the title | Never an exact match |
+| `[Damaged]` | "(Damaged)" in the title | Never an exact match |
+
+Most second-hand copies have nothing in their title that says so, so the Secondhand and
+Coming Soon sections are read once a day through Firecrawl, one credit each. Its health
+check searches for wargames (`STORE_CHECK_QUERIES_BY_STORE`), as it sells none of the
+games the other stores are checked with.
+
 ### What the ❌ messages mean
 
 | Message | Meaning |
