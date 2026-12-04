@@ -45,7 +45,8 @@ that lasts a day. The app reads it from Ozon's site, through Firecrawl if Ozon
 refuses the request, which then costs one credit a day.
 
 No Label X is paused in `PAUSED_STORES` in `app.py`: on 3 December 2026 its Skroutz
-shop had no board games. Take it out of that set to bring the store back.
+shop had no board games. VP shop is paused the same way: on 4 December 2026 its whole site answered
+HTTP 503 to everyone. Take a store out of that set to bring it back.
 
 Results from stores searched through Firecrawl are kept for 3 hours
 (`SEARCH_RESULT_TTL`) and shared by all visitors, so repeating a search in that time
