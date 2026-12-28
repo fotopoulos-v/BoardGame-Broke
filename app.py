@@ -208,7 +208,8 @@ _ALL_STORES = [
     {"name": "One More Game",    "url": "https://onemoregame.gr/el/category/epitrapezia-paichnidia"},
     {"name": "Miniature Games",  "url": "https://www.miniaturegames.gr/Board-Games"},
     {"name": "Playhouse",        "url": "https://playhousegames.eu/product-category/board-games/"},
-    {"name": "SD Boardgames",    "url": "https://www.sdboardgames.com/"}
+    {"name": "SD Boardgames",    "url": "https://www.sdboardgames.com/"},
+    {"name": "Dragons Eye Store", "url": "https://www.skroutz.gr/c/259/epitrapezia/shop/12298/Dragons-Eye-Store.html"}
     ]
 
 # Stores left out of the app for now, with their code kept. No Label X had no board
@@ -1240,7 +1241,8 @@ if run_search and current_query:
                 {"name": "One More Game",    "url": "https://onemoregame.gr/el/category/epitrapezia-paichnidia"},
                 {"name": "Miniature Games",  "url": "https://www.miniaturegames.gr/Board-Games"},
                 {"name": "Playhouse",        "url": "https://playhousegames.eu/product-category/board-games/"},
-                {"name": "SD Boardgames",    "url": f"https://www.sdboardgames.com/search?q={encoded_query}"}
+                {"name": "SD Boardgames",    "url": f"https://www.sdboardgames.com/search?q={encoded_query}"},
+                {"name": "Dragons Eye Store", "url": f"https://www.skroutz.gr/c/259/epitrapezia/shop/12298/Dragons-Eye-Store.html?keyphrase={encoded_query}"}
             ]
             stores = [s for s in all_stores if s["name"] in active_store_names]
 
@@ -1281,6 +1283,7 @@ if run_search and current_query:
                 if sname == "GenX":                  return _m.parse_skroutz_shop_html(content, query)
                 if sname == "The Bunker":            return _m.parse_skroutz_shop_html(content, query)
                 if sname == "Hobby Planet":          return _m.parse_skroutz_shop_html(content, query)
+                if sname == "Dragons Eye Store":     return _m.parse_skroutz_shop_html(content, query)
                 if sname == "Public":                return _m.parse_public_html(content, query)
                 if sname == "kiddylab":              return _m.parse_kiddylab_html(content, query)
                 if sname == "Avalon Games":          return _m.parse_avalongames_html(content, query)

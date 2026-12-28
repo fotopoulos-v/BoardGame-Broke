@@ -60,7 +60,8 @@ background, and later searches use it for a day at no cost. When it expires, the
 goes back to searching page by page until it is busy enough again, so it uses whichever
 costs less as traffic changes. A restart clears the count. On 3 December 2026 the lists
 had these pages: Lex Hobby Store 18, Hobby Planet 8, GenX 4, SoHotTCG 3, Tech City 3,
-Game Theory 2, The Bunker 1 (`_SKROUTZ_LIST_PAGES`; each load updates the number).
+Game Theory 2, The Bunker 1. Dragons Eye Store had 5 on 28 December 2026
+(`_SKROUTZ_LIST_PAGES`; each load updates the number).
 Lex Hobby Store's list takes about two minutes to load.
 
 Some stores are not searched. The app reads their game categories, keeps them for a day,

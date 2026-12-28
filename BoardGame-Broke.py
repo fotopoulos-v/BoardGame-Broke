@@ -2908,7 +2908,7 @@ parse_techcity_html = parse_skroutz_shop_html
 parse_gametheory_html = parse_skroutz_shop_html
 parse_lexhobby_html = parse_skroutz_shop_html
 
-SKROUTZ_STORES = ("No Label X", "SoHotTCG", "Tech City", "Game Theory", "Lex Hobby Store", "GenX", "The Bunker", "Hobby Planet")
+SKROUTZ_STORES = ("No Label X", "SoHotTCG", "Tech City", "Game Theory", "Lex Hobby Store", "GenX", "The Bunker", "Hobby Planet", "Dragons Eye Store")
 # Each extra page is one more Firecrawl credit. A Skroutz page holds 48 products.
 SKROUTZ_MAX_EXTRA_PAGES = 3
 
@@ -5217,8 +5217,10 @@ _SKROUTZ_SHOP_PATHS = {
     "GenX": "27812/GenX-Gaming-Store",
     "The Bunker": "20233/The-Bunker",
     "Hobby Planet": "22418/Hobbyplanet",
+    "Dragons Eye Store": "12298/Dragons-Eye-Store",
 }
-# Pages in each list on 3 December 2026. Each load replaces the number with the real one.
+# Pages in each list on 3 December 2026 (Dragons Eye Store: 28 December). Each load
+# replaces the number with the real one.
 _SKROUTZ_LIST_PAGES = {
     "No Label X": 1,
     "SoHotTCG": 3,
@@ -5228,6 +5230,7 @@ _SKROUTZ_LIST_PAGES = {
     "GenX": 4,
     "The Bunker": 1,
     "Hobby Planet": 8,
+    "Dragons Eye Store": 5,
 }
 
 
@@ -5748,8 +5751,12 @@ def get_direct_search_func(store_name):
 # nearly every store carries. If those find nothing too, its pages are unreadable.
 STORE_CHECK_QUERIES = ("catan", "codenames", "dungeons", "pokemon", "dixit", "wingspan")
 STORE_CHECK_INTERVAL = 3 * 24 * 3600
-# Stores that don't sell the games above. SD Boardgames sells wargames.
-STORE_CHECK_QUERIES_BY_STORE = {"SD Boardgames": ("war", "battle", "napoleon")}
+# Stores that don't sell the games above. SD Boardgames sells wargames, and Dragons Eye
+# Store sells few of the best-known games.
+STORE_CHECK_QUERIES_BY_STORE = {
+    "SD Boardgames": ("war", "battle", "napoleon"),
+    "Dragons Eye Store": ("star wars", "frostpunk", "nemesis"),
+}
 UNREADABLE_STORE_ERROR = "results could not be read (the store's pages may have changed)"
 
 _store_checks = {}
