@@ -2768,20 +2768,6 @@ def sanitize_nolabelx_name(raw_name):
     return ' '.join(name.split()).strip().lower()
 
 
-# Sanitizer for Lex Hobby Store product names
-def sanitize_lexhobby_name(raw_name):
-    """Strip age rating and all subsequent text from Lex Hobby Store names.
-    Example: 'Trials of Tempus Premium Edition 12+ Ετών (EN) Wizards of the Coast' → 'trials of tempus premium edition'
-    """
-    if not raw_name:
-        return ""
-    name = raw_name.strip()
-    # Remove age rating and everything that follows it
-    name = re.sub(r'\s+\d+\+\s*Ετών.*$', '', name, flags=re.IGNORECASE)
-    # Normalize whitespace and convert to lowercase
-    return ' '.join(name.split()).strip().lower()
-
-
 # Fallback HTML parser for Mystery Bay (Wix store with JSON warmup data)
 def parse_mysterybay_html(content, game_query):
     """Parser for Mystery Bay (Wix store - uses markdown content)"""
@@ -2908,7 +2894,7 @@ parse_techcity_html = parse_skroutz_shop_html
 parse_gametheory_html = parse_skroutz_shop_html
 parse_lexhobby_html = parse_skroutz_shop_html
 
-SKROUTZ_STORES = ("No Label X", "SoHotTCG", "Tech City", "Game Theory", "Lex Hobby Store", "GenX", "The Bunker", "Hobby Planet")
+SKROUTZ_STORES = ("No Label X", "SoHotTCG", "Tech City", "Game Theory", "Lex Hobby Store", "GenX", "The Bunker", "Hobby Planet", "Dragons Eye Store")
 # Each extra page is one more Firecrawl credit. A Skroutz page holds 48 products.
 SKROUTZ_MAX_EXTRA_PAGES = 3
 
@@ -2921,6 +2907,15 @@ def skroutz_next_page_url(content):
         re.IGNORECASE,
     )
     return _html.unescape(match.group(1)) if match else None
+
+
+def skroutz_comparison_name(raw_name):
+    """Return a Skroutz title without its age rating, language and publisher, for
+    comparing with the searched title: "Ark Nova (EN) 14+ Ετών Feuerland Spiele" gives
+    "ark nova". Copies in other languages keep theirs, so they stay partial matches.
+    """
+    name = re.sub(r'\s*\((?:EN|EL|GR)\).*$', '', raw_name or "", flags=re.IGNORECASE)
+    return normalize_for_match(sanitize_nolabelx_name(name))
 
 
 def skroutz_match_text(text):
@@ -5217,10 +5212,13 @@ _SKROUTZ_SHOP_PATHS = {
     "GenX": "27812/GenX-Gaming-Store",
     "The Bunker": "20233/The-Bunker",
     "Hobby Planet": "22418/Hobbyplanet",
+    "Dragons Eye Store": "12298/Dragons-Eye-Store",
 }
-# Pages in each list on 3 December 2026. Each load replaces the number with the real one.
+# Pages in each list on 3 December 2026 (No Label X and Dragons Eye Store: 28 December).
+# Each load replaces the number with the real one. A list longer than _CATALOG_MAX_PAGES
+# would load incomplete, so such a shop is always searched page by page.
 _SKROUTZ_LIST_PAGES = {
-    "No Label X": 1,
+    "No Label X": 67,
     "SoHotTCG": 3,
     "Tech City": 3,
     "Game Theory": 2,
@@ -5228,6 +5226,7 @@ _SKROUTZ_LIST_PAGES = {
     "GenX": 4,
     "The Bunker": 1,
     "Hobby Planet": 8,
+    "Dragons Eye Store": 5,
 }
 
 
@@ -5265,7 +5264,11 @@ class _SkroutzShop:
                 self._searches.popleft()
             if self.catalog.is_loaded():
                 return self.catalog.search
-            start = not self._loading and len(self._searches) >= self._list_pages
+            start = (
+                not self._loading
+                and self._list_pages <= _CATALOG_MAX_PAGES
+                and len(self._searches) >= self._list_pages
+            )
             if start:
                 self._loading = True
         if start:
@@ -5748,8 +5751,12 @@ def get_direct_search_func(store_name):
 # nearly every store carries. If those find nothing too, its pages are unreadable.
 STORE_CHECK_QUERIES = ("catan", "codenames", "dungeons", "pokemon", "dixit", "wingspan")
 STORE_CHECK_INTERVAL = 3 * 24 * 3600
-# Stores that don't sell the games above. SD Boardgames sells wargames.
-STORE_CHECK_QUERIES_BY_STORE = {"SD Boardgames": ("war", "battle", "napoleon")}
+# Stores that don't sell the games above. SD Boardgames sells wargames, and Dragons Eye
+# Store sells few of the best-known games.
+STORE_CHECK_QUERIES_BY_STORE = {
+    "SD Boardgames": ("war", "battle", "napoleon"),
+    "Dragons Eye Store": ("star wars", "frostpunk", "nemesis"),
+}
 UNREADABLE_STORE_ERROR = "results could not be read (the store's pages may have changed)"
 
 _store_checks = {}
