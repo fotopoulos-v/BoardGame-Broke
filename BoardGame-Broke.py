@@ -5214,10 +5214,11 @@ _SKROUTZ_SHOP_PATHS = {
     "Hobby Planet": "22418/Hobbyplanet",
     "Dragons Eye Store": "12298/Dragons-Eye-Store",
 }
-# Pages in each list on 3 December 2026 (Dragons Eye Store: 28 December). Each load
-# replaces the number with the real one.
+# Pages in each list on 3 December 2026 (No Label X and Dragons Eye Store: 28 December).
+# Each load replaces the number with the real one. A list longer than _CATALOG_MAX_PAGES
+# would load incomplete, so such a shop is always searched page by page.
 _SKROUTZ_LIST_PAGES = {
-    "No Label X": 1,
+    "No Label X": 67,
     "SoHotTCG": 3,
     "Tech City": 3,
     "Game Theory": 2,
@@ -5263,7 +5264,11 @@ class _SkroutzShop:
                 self._searches.popleft()
             if self.catalog.is_loaded():
                 return self.catalog.search
-            start = not self._loading and len(self._searches) >= self._list_pages
+            start = (
+                not self._loading
+                and self._list_pages <= _CATALOG_MAX_PAGES
+                and len(self._searches) >= self._list_pages
+            )
             if start:
                 self._loading = True
         if start:

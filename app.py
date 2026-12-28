@@ -212,10 +212,9 @@ _ALL_STORES = [
     {"name": "Dragons Eye Store", "url": "https://www.skroutz.gr/c/259/epitrapezia/shop/12298/Dragons-Eye-Store.html"}
     ]
 
-# Stores left out of the app for now, with their code kept. No Label X had no board
-# games on Skroutz on 3 December 2026, so each search spent a credit on nothing.
-# VP shop's whole site answered 503 to everyone on 4 December 2026.
-PAUSED_STORES = {"No Label X", "VP shop"}
+# Stores left out of the app for now, with their code kept. VP shop's whole site answered
+# 503 to everyone on 4 December 2026 and was still off on 28 December.
+PAUSED_STORES = {"VP shop"}
 STORE_LIST = [s for s in _ALL_STORES if s["name"] not in PAUSED_STORES]
 
 
