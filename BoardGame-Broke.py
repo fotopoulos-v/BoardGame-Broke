@@ -2768,20 +2768,6 @@ def sanitize_nolabelx_name(raw_name):
     return ' '.join(name.split()).strip().lower()
 
 
-# Sanitizer for Lex Hobby Store product names
-def sanitize_lexhobby_name(raw_name):
-    """Strip age rating and all subsequent text from Lex Hobby Store names.
-    Example: 'Trials of Tempus Premium Edition 12+ Ετών (EN) Wizards of the Coast' → 'trials of tempus premium edition'
-    """
-    if not raw_name:
-        return ""
-    name = raw_name.strip()
-    # Remove age rating and everything that follows it
-    name = re.sub(r'\s+\d+\+\s*Ετών.*$', '', name, flags=re.IGNORECASE)
-    # Normalize whitespace and convert to lowercase
-    return ' '.join(name.split()).strip().lower()
-
-
 # Fallback HTML parser for Mystery Bay (Wix store with JSON warmup data)
 def parse_mysterybay_html(content, game_query):
     """Parser for Mystery Bay (Wix store - uses markdown content)"""
@@ -2921,6 +2907,15 @@ def skroutz_next_page_url(content):
         re.IGNORECASE,
     )
     return _html.unescape(match.group(1)) if match else None
+
+
+def skroutz_comparison_name(raw_name):
+    """Return a Skroutz title without its age rating, language and publisher, for
+    comparing with the searched title: "Ark Nova (EN) 14+ Ετών Feuerland Spiele" gives
+    "ark nova". Copies in other languages keep theirs, so they stay partial matches.
+    """
+    name = re.sub(r'\s*\((?:EN|EL|GR)\).*$', '', raw_name or "", flags=re.IGNORECASE)
+    return normalize_for_match(sanitize_nolabelx_name(name))
 
 
 def skroutz_match_text(text):

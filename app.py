@@ -1346,10 +1346,7 @@ if run_search and current_query:
                         comparison_name = _m.sanitize_sdboardgames_name(p_name)
                         exact_target    = _m.sanitize_sdboardgames_name(target_query)
                     elif sname in _m.SKROUTZ_STORES:
-                        comparison_name = _m.normalize_for_match(
-                            _m.sanitize_nolabelx_name(p_name) if sname != "Lex Hobby Store"
-                            else _m.sanitize_lexhobby_name(p_name)
-                        )
+                        comparison_name = _m.skroutz_comparison_name(p_name)
                         exact_target = _m.normalize_for_match(target_query)
                     else:
                         comparison_name = _m.normalize_for_match(p_name)
